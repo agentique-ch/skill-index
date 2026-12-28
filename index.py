@@ -505,9 +505,11 @@ def old_copy():
     return None
 
 
-def prepare():
-    """Make ~/.skill-index if it is not there: from an older version's choices, or with the default skills. It is built
-    beside its place, so a failure leaves nothing half made."""
+def prepare(address=""):
+    """Make ~/.skill-index if it is not there: from a backup, from an older version's choices, or with the default skills.
+    It is built beside its place, so a failure leaves nothing half made."""
+    if address and DATA.exists():
+        raise Stop(f"{DATA} already exists, so the backup was not put there. Move it away first.")
     if CATALOG.exists():
         return
     if (DATA / ".git").exists():
@@ -518,9 +520,19 @@ def prepare():
             return
     if DATA.exists():
         raise Stop(f"{DATA} already exists, but has no catalog.md. Move it away and run this again.")
-    old = old_copy()
+    old = None if address else old_copy()
     with tempfile.TemporaryDirectory(prefix=".skill-index-", dir=Path.home()) as tmp:
         new = Path(tmp) / "data"
+        if address:
+            backup = Path(tmp) / "backup"
+            git("clone", "-q", "--", address, str(backup), cwd=tmp)
+            if (backup / "catalog.md").exists():
+                backup.rename(DATA)
+                print(f"Restored your backup to {DATA}.")
+                return
+            old = backup / "personal"  # how older versions made one: a copy of the whole project
+            if not (old / "catalog.md").exists():
+                raise Stop(f"{hide_password(address)} is not a backup: it has no catalog.md. Nothing was installed.")
         (new / "repos").mkdir(parents=True)
         (new / ".gitignore").write_text("/repos/\n.DS_Store\n__pycache__/\n")
         git("init", "-q", cwd=new)
@@ -529,10 +541,10 @@ def prepare():
             move_over(old, new)
         else:
             shutil.copy(ROOT / "catalog.default.md", new / "catalog.md")
-        commit(f"moved from {old}" if old else "install", new)
+        commit(f"moved from {hide_password(address) or old}" if old else "install", new)
         new.rename(DATA)
     if old:
-        print(f"Copied your choices from {old} to {DATA}. The old folder was not changed.")
+        print(f"Copied your choices from {hide_password(address) or old} to {DATA}. The old copy was not changed.")
 
 
 def move_over(old, new):
@@ -769,6 +781,7 @@ def is_private():
 
 
 def push():
+    origin = pushes_to()
     try:
         git("push", "-q", "origin", "HEAD:refs/heads/main")  # in full, or a first push without a branch fails
     except Stop as problem:
@@ -776,7 +789,7 @@ def push():
             raise
         if not git("rev-parse", "-q", "--verify", "origin/main", check=False):
             raise Stop("that repo is not empty, so nothing was pushed. If it is your backup from another computer, "
-                       f"move {DATA} away and clone it there instead.") from problem
+                       f"move {DATA} away and run:\n  '{ROOT / 'install.sh'}' {origin}") from problem
         raise Stop(f"your private copy has changes from another computer. To combine them, run:\n"
                    f"  git -C '{DATA}' pull --no-rebase origin main\n  '{ROOT / 'install.sh'}'\n"
                    f"  {SCRIPT} backup\nIf Git reports a conflict, run the last one to see what to do.") from problem
@@ -1551,7 +1564,8 @@ def main(argv=None):
     command("backup", cmd_backup, "", "keep a private copy on GitHub, and push every change to it",
             (["address"], {"nargs": "?", "help": "an empty private repo you made yourself"}),
             (["--yes"], {"action": "store_true", "help": "the user said yes, and an address they gave is private"}))
-    command("install", cmd_install, "", "set everything up, safe to run again",
+    command("install", cmd_install, "", "set everything up, safe to run again. With an address, get your backup from there",
+            (["address"], {"nargs": "?", "default": "", "help": "your private repo, on a new computer"}),
             (["--yes"], {"action": "store_true", "help": "answer yes to every question"}))
     parser.usage = "skill-index <command>"
     width = max(len(example) for example, _ in examples)
@@ -1567,7 +1581,7 @@ def main(argv=None):
         only_one()
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so a stopped command is put back too
         if args.command == "install":
-            prepare()
+            prepare(args.address)
         check_data()
         check_approvals()  # also stops here if the catalog can't be read, so that is never committed
         commit("edited by hand")  # keep it out of this command's own commit

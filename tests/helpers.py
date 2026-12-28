@@ -161,11 +161,11 @@ commit {words}
         self.env["HOME"] = str(home)
 
     def new_computer(self, repo="me/my-skills-data"):
-        """An empty home folder with only the backup in it. Returns the old one."""
+        """An empty home folder, where the backup was just restored. Returns the old one."""
         old = self.home
         self.use(self.tmp / f"home-{len(list(self.tmp.iterdir()))}")
         self.home.mkdir()
-        run("git", "clone", "-q", f"https://github.com/{repo}", self.data, env=self.env)
+        self.restored = self.install(f"https://github.com/{repo}", "--yes", check=False)
         return old
 
     def private_copy(self):

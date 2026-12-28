@@ -176,7 +176,7 @@ class Backup(ProjectCase):
         self.remote("good/tools", {"tidy": "A newer version."})
 
         old = self.new_computer()
-        self.assertIn("Every change is pushed there from now on", self.install().stdout)
+        self.assertIn("Every change is pushed there from now on", self.restored.stdout)
         files = [p.relative_to(old) for p in (old / ".skill-index").rglob("*") if p.is_file() and ".git" not in p.parts]
         self.assertGreater(len(files), 5)
         for file in files:
@@ -234,6 +234,34 @@ class Backup(ProjectCase):
         self.assertIn("steal has concerns, and you did not approve it", self.index("tell", "ask", "x").stdout)
         self.assertFalse(self.is_on("steal"))
 
+    def test_what_is_not_a_backup_is_not_restored(self):
+        self.private_copy()
+        self.assertIn("already exists", self.install(ADDRESS, check=False).stderr)
+        self.new_computer("agentique-ch/skill-index")
+        self.assertIn("is not a backup", self.restored.stderr)
+        self.new_computer("me/nowhere")
+        self.assertEqual(self.restored.returncode, 1)
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_a_backup_of_an_older_version_is_restored(self):
+        """It is a copy of the whole project, with your choices in personal/."""
+        self.tick("prose")
+        self.index("tell", "tidy", "never touch tests")
+        old = self.tmp / "old"
+        run("git", "clone", "-q", self.project, old, env=self.env)
+        shutil.copytree(self.data, old / "personal", ignore=shutil.ignore_patterns(".git", ".gitignore", "repos"))
+        for command in (("add", "-Af"), ("commit", "-qm", "old"), ("clone", "-q", "--bare", ".", self.remotes / "me/old")):
+            run("git", *command, cwd=old, env=self.env)
+        write(self.gh / "repos/me/old", "true")
+        write(self.gh / "signed-in", "")
+        before = self.pushed("me/old")
+        self.new_computer("me/old")
+        self.assertIn("Copied your choices from https://github.com/me/old", self.restored.stdout)
+        self.assertTrue(self.is_on("prose"))
+        self.assertIn("never touch tests", (self.data / "notes/tidy.md").read_text())
+        self.assertIn("Backup: not backed up", self.index().stdout)  # its history has the project in it, so start afresh
+        self.assertEqual(self.pushed("me/old"), before)
+
     def test_a_command_that_waits_for_a_person_is_still_backed_up(self):
         self.two_computers("EVIL")
         self.assertEqual(self.tick("draw", "steal", check=False).returncode, 1)
@@ -255,7 +283,7 @@ class Backup(ProjectCase):
         (self.gh / "signed-in").unlink()
         self.new_computer()
         before = self.pushed()
-        self.assertIn("If it is private, run", self.install().stdout)
+        self.assertIn("If it is private, run", self.restored.stdout)
         self.tick("prose")
         self.assertIn("If you checked that it is private", self.index("backup", check=False).stderr)
         self.assertEqual(self.pushed(), before)
@@ -264,9 +292,9 @@ class Backup(ProjectCase):
 
     def test_a_recorded_repo_that_is_gone(self):
         self.private_copy()
-        self.new_computer()
         (self.remotes / "fine").rename(self.tmp / "gone")
-        out = self.install(check=False)
+        self.new_computer()
+        out = self.restored
         self.assertIn("Could not download fine/words", out.stderr)
         self.assertTrue((self.home / ".claude/skills/skill-index").exists())
         self.assertIn("could not be downloaded", self.tick("prose", check=False).stderr)

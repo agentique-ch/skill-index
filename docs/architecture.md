@@ -28,7 +28,7 @@ agent → ~/.claude/skills/skill-index (link) → skill/SKILL.md
 - Finding a skill only reads files. It never runs `index.py`.
 - `index.py` is the only thing that writes to `~/.skill-index/`, except for what you edit by hand, such as a note. The next command that changes something commits those.
 - Every change is one commit in `~/.skill-index/`. Edits by hand are committed before a command writes anything, so a failed command can go back to the last commit without losing them. Only `upgrade` changes the project folder, with a fast-forward.
-- `~/.skill-index/` is built beside its place and moved there when it is complete, whether it starts from the defaults, a backup or an older version's `personal/` folder. That folder is only read.
+- `~/.skill-index/` is built beside its place and moved there when it is complete, whether it starts from the defaults or a backup.
 - The catalog is the only record of which repos exist and at which commit. `match_repos()` makes the disk match it, after an install or a failed command.
 - A repo is downloaded next to its place and moved there at the recorded commit, so a version nobody was shown is never in use.
 - A clone with your own changes or commits is never changed or deleted. The command stops and names them.

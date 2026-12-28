@@ -26,8 +26,8 @@ DATA = Path.home() / ".skill-index"  # yours, a Git repo of its own, so none of 
 CATALOG = DATA / "catalog.md"
 CHECKS = DATA / "checks.json"
 REPOS = DATA / "repos"
-SKILL_FOLDERS = (".claude/skills", ".agents/skills", ".freehand/skills")
 PUBLIC = "https://github.com/agentique-ch/skill-index"
+SKILL_FOLDERS = (".claude/skills", ".agents/skills", ".freehand/skills")
 COPY = "my-skills-data"
 UPGRADED = "SKILL_INDEX_UPGRADED"  # tells the new version that it was just started by the old one
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
@@ -505,19 +505,9 @@ def commit(message, folder=DATA):
     written.clear()
 
 
-def old_copy():
-    """The choices in a project folder of an older version that an agent still links to, or nothing."""
-    for folder in SKILL_FOLDERS:
-        link = Path.home() / folder / "skill-index"
-        old = link.resolve().parent / "personal"
-        if link.is_symlink() and (old / "catalog.md").exists():
-            return old
-    return None
-
-
 def prepare(address=""):
-    """Make ~/.skill-index if it is not there: from a backup, from an older version's choices, or with the default skills.
-    It is built beside its place, so a failure leaves nothing half made."""
+    """Make ~/.skill-index if it is not there: from a backup, or with the default skills. It is built beside its place, so a
+    failure leaves nothing half made."""
     if address and DATA.exists():
         raise Stop(f"{DATA} already exists, so the backup was not put there. Move it away first.")
     if CATALOG.exists():
@@ -530,66 +520,22 @@ def prepare(address=""):
             return
     if DATA.exists():
         raise Stop(f"{DATA} already exists, but has no catalog.md. Move it away and run this again.")
-    old = None if address else old_copy()
     with tempfile.TemporaryDirectory(prefix=".skill-index-", dir=Path.home()) as tmp:
         new = Path(tmp) / "data"
         if address:
-            backup = Path(tmp) / "backup"
-            git("clone", "-q", "--", address, str(backup), cwd=tmp)
-            if (backup / "catalog.md").exists():
-                backup.rename(DATA)
-                print(f"Restored your backup to {DATA}.")
-                return
-            old = backup / "personal"  # how older versions made one: a copy of the whole project
-            if not (old / "catalog.md").exists():
+            git("clone", "-q", "--", address, str(new), cwd=tmp)
+            if not (new / "catalog.md").exists():
                 raise Stop(f"{hide_password(address)} is not a backup: it has no catalog.md. Nothing was installed.")
+            new.rename(DATA)
+            print(f"Restored your backup to {DATA}.")
+            return
         (new / "repos").mkdir(parents=True)
         (new / ".gitignore").write_text("/repos/\n.DS_Store\n__pycache__/\n")
         git("init", "-q", cwd=new)
         git("symbolic-ref", "HEAD", "refs/heads/main", cwd=new)
-        if old:
-            move_over(old, new)
-        else:
-            shutil.copy(ROOT / "catalog.default.md", new / "catalog.md")
-        commit(f"moved from {hide_password(address) or old}" if old else "install", new)
+        shutil.copy(ROOT / "catalog.default.md", new / "catalog.md")
+        commit("install", new)
         new.rename(DATA)
-    if old:
-        print(f"Copied your choices from {hide_password(address) or old} to {DATA}. The old copy was not changed.")
-
-
-OLD_CHECK = re.compile(
-    r" \(checked (?P<date>\d{4}-\d\d-\d\d) by (?P<agent>claude|opencode|nobody)(?: (?P<model>[^\s(),→]+))?: "
-    rf"(?P<outcome>{CLEAN}|{CONCERNS}|{FAILED}), files (?P<files>[0-9a-f]{{40}})(?P<approved>, approved)?\)(?= → )")
-
-
-def move_over(old, new):
-    """Copy an older version's choices. It had each check on the skill's catalog line, and its report below that. Fails
-    before anything is in place if its catalog can't be read."""
-    lines, found, report = [], {}, []
-    for line in (old / "catalog.md").read_bytes().decode("utf-8", "replace").split("\n"):
-        if line.startswith("- ["):
-            check, report = OLD_CHECK.search(line), []
-            if not check and re.search(r"\(checked\b", line):
-                raise Stop(f"this line in {old / 'catalog.md'} is not in the right format:\n  {line}")
-            if check:
-                found[line.split(" → ")[-1]] = (check, report)
-            line = OLD_CHECK.sub("", line)
-        elif re.match(r"  - (summary|concern|not checked|why it failed|catalog line|needs|same job as): ", line):
-            report.append(line[4:])
-            continue
-        lines.append(line)
-    text, checks = "\n".join(lines), {}
-    for skill in (s for section in parse(text)[1] for s in section.skills if s.path in found):
-        check, report = found[skill.path]
-        checks[check["files"]] = Check(skill.id, check["date"], check["agent"], check["model"] or "", check["outcome"],
-                                       bool(check["approved"]), report)
-    (new / "catalog.md").write_text(text)
-    if checks:
-        (new / "checks.json").write_text(write_checks(checks))
-    for name in ("notes", "repos"):
-        if (old / name).is_dir():
-            shutil.copytree(old / name, new / name, symlinks=True, dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns(".removed", ".new", ".DS_Store"))
 
 
 def check_data():
@@ -1526,8 +1472,8 @@ Everything else is answered by the user in their own terminal. Give them the com
 
 def main(argv=None):
     if (ROOT / "personal/catalog.md").exists():
-        print(f"This folder is from an older version, which kept your skills inside it. They now go in {DATA}. Nothing of "
-              "yours was changed. Install the new version next to this folder, and it copies your choices:\n"
+        print(f"This folder is from an older version, and your skills and rules are still in {ROOT / 'personal'}. They now go "
+              f"in {DATA}, and are not copied for you. Install the new version in a new folder, then choose your skills again:\n"
               f"  git clone {PUBLIC} '{ROOT}-new' && '{ROOT}-new/install.sh'", file=sys.stderr)
         return 1
     parser = argparse.ArgumentParser(prog="skill-index", epilog=MORE.replace("%", "%%"),

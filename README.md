@@ -37,7 +37,7 @@ The installer opens a checklist of the [full catalog](catalog.default.md):
   <img src="https://cdn.jsdelivr.net/gh/agentique-ch/skill-index@10f4b460bbeb02d83f304f6a6b00f04b2c59509b/docs/diagrams/checklist.png" width="640" alt="The checklist. Skills: 9 of 105 on, 1 changed. Under addyosmani/agent-skills, 4 of 26 are on. Each line has a tick box, the skill's name and what it does. api-and-interface-design is ticked.">
 </p>
 
-Your choices go in `~/.skill-index/`, apart from the project folder. If you have an older version, which kept them in `personal/`, clone and install this one in a new folder: it copies them, and leaves the old folder as it was.
+Your choices go in `~/.skill-index/`, apart from the project folder. An older version kept them in `personal/`. They are not copied: install this one in a new folder and choose your skills again.
 
 Needs Git and Python 3.9 or newer. Only Claude Code is tested so far.
 

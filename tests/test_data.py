@@ -1,5 +1,4 @@
-"""~/.skill-index: moving from an older version, a failed command, edits by hand, and the backup."""
-import json
+"""~/.skill-index: a failed command, edits by hand, and the backup."""
 import re
 import shutil
 import unittest
@@ -13,97 +12,28 @@ COPY = "me/my-skills-data"
 ADDRESS = f"https://github.com/{COPY}"
 
 
-class OldCopy(World):
-    """Moving from a version that kept your choices in personal/, inside the project folder, and checks in the catalog."""
-
-    def setUp(self):
-        super().setUp()
-        self.tick("prose")
-        self.cli("tell", "tidy", "never touch tests")
-        write(self.data / "notes/ask.md", "not committed\n")
-        edit = write(self.data / "repos/fine/words/mine.md", "my edit")
-        self.now, self.checks = self.catalog(), json.loads((self.data / "checks.json").read_text())
-        self.old = self.tmp / "old-copy"
-        run("git", "clone", "-q", self.project, self.old)
-        shutil.copytree(self.data, self.old / "personal", symlinks=True)
-        for name in (".git", ".gitignore", "checks.json"):
-            (shutil.rmtree if name == ".git" else type(edit).unlink)(self.old / "personal" / name)
-        catalog = self.now
-        for files, c in self.checks.items():
-            line = self.line(c["skill"].split("/")[2])
-            if "prose" in line:
-                c.update({"outcome": "concerns", "approved": True, "report": ["summary: x", 'concern: a:1 "q → r": bad.']})
-            text, path = line.split(" → ")
-            new = (f"{text} (checked {c['date']} by {c['agent']} {c['model']}: {c['outcome']}, files {files}"
-                   f"{', approved' if c['approved'] else ''}) → {path}")
-            catalog = catalog.replace(line, "\n".join([new, *(f"  - {part}" for part in c["report"])]))
-        write(self.old / "personal/catalog.md", catalog)
+class Failures(World):
+    def test_an_older_version_stops_and_explains(self):
+        write(self.project / "personal/catalog.md", "# Mine\n")
         shutil.rmtree(self.data)
-        for folder in index.SKILL_FOLDERS:
-            link = self.home / folder / "skill-index"
-            link.unlink()
-            link.symlink_to(self.old / "skill")
-        self.before = self.tree()
-
-    def tree(self):
-        return {str(p): p.read_bytes() for p in self.old.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
-
-    def test_a_fresh_install_copies_your_choices(self):
-        self.assertIn(f"Copied your choices from {self.old}/personal", self.cli("install", "--yes", check=True).stdout)
-        self.assertEqual(self.catalog(), self.now)
-        self.assertEqual(json.loads((self.data / "checks.json").read_text()), self.checks)
-        self.assertEqual(self.on(), ["tidy", "prose"])
-        self.assertIn("never touch tests", (self.data / "notes/tidy.md").read_text())
-        self.assertEqual((self.data / "notes/ask.md").read_text(), "not committed\n")
-        self.assertEqual((self.data / "repos/fine/words/mine.md").read_text(), "my edit")
-        self.assertEqual((self.home / ".claude/skills/skill-index").resolve(), self.project / "skill")
-        self.assert_saved()
-        self.assertEqual(self.tree(), self.before)
-        self.assertNotIn("Copied", self.cli("install", "--yes", check=True).stdout)
-
-    def test_a_failed_move_leaves_nothing_half_made(self):
-        catalog = self.old / "personal/catalog.md"
-        good = catalog.read_text()
-        for bad in (good + "- [x] broken\n", good.replace("nothing found", "fine")):
-            write(catalog, bad)
-            self.assertIn("not in the right format", self.cli("install", "--yes").stderr)
-        write(catalog, good)
-        repair = self.break_git('*" commit -q "*')
-        self.assertIn("no luck", self.cli("install", "--yes").stderr)
-        repair()
-        self.assertEqual([p.name for p in self.home.iterdir() if p.name.startswith(".skill-index")], [])
-        self.assertEqual((self.home / ".claude/skills/skill-index").resolve(), self.old / "skill")
-        self.assertEqual(self.tree(), self.before)
-
-    def test_an_old_copy_with_the_new_code_stops_and_explains(self):
-        index.ROOT = self.old
-        for command in ((), ("upgrade",), ("update",), ("install", "--yes"), ("tell", "tidy", "x")):
+        for command in ((), ("upgrade",), ("install", "--yes"), ("tell", "tidy", "x")):
             out = self.person(*command)
             self.assertEqual(out.returncode, 1)
-            self.assertIn("from an older version", out.stderr)
-        self.assertEqual(self.tree(), self.before)
+            self.assertIn(f"your skills and rules are still in {self.project}/personal", out.stderr)
         self.assertFalse(self.data.exists())
 
     def test_another_folder_in_its_place_is_left_alone(self):
+        shutil.rmtree(self.data)
         write(self.data / "mine.txt", "x")
         self.assertIn("already exists", self.cli("install", "--yes").stderr)
         self.assertEqual([p.name for p in self.data.iterdir()], ["mine.txt"])
 
-    def test_the_backup_of_an_older_version_is_restored(self):
-        """It is a copy of the whole project, with your choices in personal/."""
-        shutil.rmtree(self.old / "personal/repos")
-        for command in (("add", "-Af"), ("commit", "-qm", "old"), ("clone", "-q", "--bare", ".", self.remotes / "me/old")):
-            run("git", *command, cwd=self.old)
-        write(self.gh / "repos/me/old", "true")
-        write(self.gh / "signed-in", "")
-        before = self.pushed("me/old")
-        self.assertIn("Copied your choices from https://github.com/me/old", self.new_computer("me/old").stdout)
-        self.assertEqual((self.on(), self.catalog()), (["tidy", "prose"], self.now))
-        self.assertIn("Backup: not backed up", self.cli().stdout)  # its history has the project in it, so start afresh
-        self.assertEqual(self.pushed("me/old"), before)
+    def test_a_failed_install_leaves_nothing_half_made(self):
+        shutil.rmtree(self.data)
+        self.break_git('*" commit -q "*')
+        self.assertIn("no luck", self.cli("install", "--yes").stderr)
+        self.assertEqual([p.name for p in self.home.iterdir() if p.name.startswith(".skill-index")], [])
 
-
-class Failures(World):
     def test_a_failed_commit_leaves_no_change(self):
         before = self.snapshot()
         repair = self.break_git('*" commit -q "*')

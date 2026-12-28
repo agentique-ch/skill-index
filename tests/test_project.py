@@ -2,11 +2,10 @@ import os
 import shutil
 import signal
 import subprocess
-import sys
 import time
 import unittest
 
-from helpers import PUBLIC, ProjectCase, run, skill, write
+from helpers import ProjectCase, run, skill, write
 
 import index
 
@@ -33,15 +32,16 @@ class OneRepo(ProjectCase):
         self.remote("new/pack", {"draw": "Fine."})
         self.trust("new/pack")
         write(self.gh / "signed-in", "")
-        commands = (("save",), ("on", "plan"), ("note", "tidy", "x"), ("off", "tidy"), ("add", "new/pack"),
-                    ("remove", "new/pack"), ("update", "good/tools", "--agent", "claude"), ("update", "good/tools", "--accept", new),
-                    ("describe", "tidy", "tidy. [x]"), ("install", "--yes"),
-                    ("backup", "--yes"), ("list",))
-        for command in commands:
+        self.tick("plan", off=["tidy"])
+        self.upgrade("good/tools")
+        self.assertIn(new, self.catalog())
+        self.assertEqual(others(), before)
+        for command in (("tell", "tidy", "x"), ("add", "new/pack"), ("remove", "new/pack"), ("install", "--yes"),
+                        ("backup", "--yes"), ()):
             self.index(*command)
             self.assertEqual(others(), before, command)
         repair = self.break_git('*" commit -q "*')
-        for command in (("on", "prose"), ("note", "tidy", "y"), ("remove", "good/tools"), ("off", "nope")):
+        for command in (("tell", "tidy", "y"), ("remove", "good/tools")):
             self.assertEqual(self.index(*command, check=False).returncode, 1, command)
             self.assertEqual(others(), before, command)
         repair()
@@ -56,7 +56,7 @@ class OneRepo(ProjectCase):
         agent.unlink()
         write(agent, f'#!/bin/sh\necho "- github.com/late/edit" >> "{self.personal}/authors.md"\nexit 1\n').chmod(0o755)
         self.break_git('*" -m check: "*')
-        self.assertEqual(self.index("on", "draw", "--agent", "claude", check=False).returncode, 1)
+        self.assertEqual(self.tick("draw", check=False).returncode, 1)
         self.assertIn("late/edit", (self.personal / "authors.md").read_text())
         self.assertEqual(self.catalog(), before)
 
@@ -65,7 +65,7 @@ class OneRepo(ProjectCase):
         run("git", "init", "-q", other, env=self.env)
         self.env.update(GIT_DIR=str(other / ".git"), GIT_WORK_TREE=str(other), GIT_INDEX_FILE=str(other / "index"))
         self.install()
-        self.index("on", "prose")
+        self.tick("prose")
         for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
             del self.env[name]
         self.assertEqual(self.git("log", "-2", "--format=%s"), "on: prose\ninstall")
@@ -75,7 +75,7 @@ class OneRepo(ProjectCase):
         for key, value in (("commit.gpgsign", "true"), ("gpg.program", "false")):  # a signing program that always fails
             run("git", "config", "--global", key, value, env=self.env)
         self.install()
-        self.index("on", "prose")
+        self.tick("prose")
         self.assertEqual(self.git("log", "-1", "--format=%s"), "on: prose")
 
     def test_a_download_without_git_is_refused(self):
@@ -96,21 +96,21 @@ class OneRepo(ProjectCase):
         self.install()
         self.assertEqual(self.git("rev-parse", "HEAD"), head)
         self.assertTrue((self.personal / "repos/good/tools/.git").exists())
-        self.index("on", "ask")
+        self.tick("ask")
 
     def test_the_old_layout_is_explained(self):
         run("git", "init", "-q", self.personal, env=self.env)
-        for command in (("install",), ("list",), ("on", "tidy")):
+        for command in (("install",), (), ("tell", "tidy", "x")):
             out = self.index(*command, check=False)
             self.assertEqual(out.returncode, 1)
             self.assertIn("older version", out.stderr)
 
     def test_deleted_choices_come_back(self):
         self.installed()
-        self.index("on", "prose")
-        self.index("note", "tidy", "x")
+        self.tick("prose")
+        self.index("tell", "tidy", "x")
         shutil.rmtree(self.personal)
-        self.assertIn("Run ", self.index("on", "ask", check=False).stderr)
+        self.assertIn("Run ", self.tick("ask", check=False).stderr)
         self.assertIn("they are back", self.install().stdout)
         self.assertTrue(self.is_on("prose"))
         self.assertTrue((self.personal / "notes/tidy.md").exists())
@@ -128,15 +128,15 @@ class OneRepo(ProjectCase):
             with self.subTest(remote):
                 if remote == "upstream":
                     self.private_copy()
-                self.index("on", "prose")
-                self.index("note", "tidy", "x")
+                self.tick("prose")
+                self.index("tell", "tidy", "x")
                 before = self.catalog()
                 self.update_project(remote)
                 self.install()
                 self.assertEqual(self.catalog(), before)
                 self.assertTrue((self.personal / "notes/tidy.md").exists())
                 self.assertIn(remote, (self.project / "README.md").read_text())
-                self.index("off", "prose")
+                self.tick(off=["prose"])
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
 
     def test_two_computers_can_be_combined(self):
@@ -144,9 +144,9 @@ class OneRepo(ProjectCase):
         self.private_copy()
         first = self.new_computer()
         self.install()
-        self.index("off", "tidy")
-        self.index("note", "ask", "from two")
-        run(sys.executable, first / "index.py", "on", "prose", env=self.env)
+        self.tick(off=["tidy"])
+        self.index("tell", "ask", "from two")
+        run(*self.answering(on=["prose"], project=first), env=self.env)
         run("git", "pull", "-q", "--no-rebase", "--no-edit", "origin", "main", cwd=first, env=self.env)
         self.project, self.personal = first, first / "personal"
         self.assertEqual((self.is_on("tidy"), self.is_on("prose")), (False, True))
@@ -154,13 +154,13 @@ class OneRepo(ProjectCase):
 
     # stopped halfway
 
-    def stop(self, pattern, *command):
+    def stop(self, pattern, command):
         """Stop a command, like an agent's time limit does, while Git runs something that matches."""
         real = shutil.which("git")
         fake = write(self.bin / "git", f'#!/bin/sh\ncase "$*" in {pattern})\n  {real} "$@"; touch "{self.tmp}/there"; sleep 60;;\n'
                                        f'esac\nexec {real} "$@"\n')
         fake.chmod(0o755)
-        process = subprocess.Popen([sys.executable, self.project / "index.py", *command], env=self.env,
+        process = subprocess.Popen(command, env=self.env,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         for _ in range(400):
             if (self.tmp / "there").exists():
@@ -177,7 +177,7 @@ class OneRepo(ProjectCase):
 
     def test_a_stopped_download_leaves_nothing_in_place(self):
         self.remote("good/tools", {"tidy": "Newer, not checked."})
-        self.stop('*" fetch "*tools*', "install")
+        self.stop('*" fetch "*tools*', [self.project / "install.sh"])
         self.assertEqual([p.name for p in (self.personal / "repos").iterdir()], [])
         self.install()
         self.assertIn("Tidy up.", (self.personal / "repos/good/tools/skills/tidy/SKILL.md").read_text())
@@ -185,9 +185,8 @@ class OneRepo(ProjectCase):
     def test_a_stopped_update_goes_back(self):
         self.installed()
         before = self.snapshot()
-        new = self.remote("good/tools", {"tidy": "Second version."})
-        self.index("update", "good/tools", "--agent", "claude")
-        self.stop('*" checkout "*', "update", "good/tools", "--accept", new)
+        self.remote("good/tools", {"tidy": "Second version."})
+        self.stop('*" checkout "*', self.answering("upgrade", "good/tools"))
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.git("status", "--porcelain"), "")
 
@@ -198,8 +197,7 @@ class OneRepo(ProjectCase):
         path = self.personal / "repos/good/tools"
         write(path / "skills/tidy/mine.md", "my edit")
         new = self.remote("good/tools", {"tidy": "Second version."})
-        self.index("update", "good/tools", "--agent", "claude")
-        self.assertIn("changes of yours", self.index("update", "good/tools", "--accept", new, check=False).stderr)
+        self.assertIn("changes of yours", self.upgrade("good/tools", check=False).stderr)
         self.assertEqual((path / "skills/tidy/mine.md").read_text(), "my edit")
         self.assertNotIn(new, self.catalog())
         out = self.index("remove", "good/tools").stdout
@@ -279,17 +277,17 @@ class Hook(ProjectCase):
     def test_an_existing_hook_is_kept(self):
         write(self.hook, "#!/bin/sh\nexit 0\n")
         self.assertIn("hook of your own, so nothing stops", self.install().stdout)
-        self.index("save")
+        self.index("tell", "tidy", "x")
         self.assertEqual(self.hook.read_text(), "#!/bin/sh\nexit 0\n")
 
     def test_our_hook_is_updated_with_the_project(self):
         self.install()
         first = self.hook.read_text()
-        for number, command in enumerate(("save", "install")):
+        for number in range(2):
             newer = f"{first}# version {number}\n"
             self.publish({"hooks/pre-push": newer})
             self.git("pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
-            self.assertNotIn("so nothing stops", self.index(command).stdout)
+            self.assertNotIn("so nothing stops", self.install().stdout)
             self.assertEqual(self.hook.read_text(), newer)
         self.assertIn("would make your choices", self.push("origin", "HEAD:main").stderr)
         # ours, but with a line of the user's

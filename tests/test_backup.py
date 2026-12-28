@@ -36,9 +36,9 @@ class Backup(ProjectCase):
 
     def test_one_yes_makes_a_private_copy(self):
         write(self.gh / "signed-in", "")
-        self.assertIn("not backed up", self.index("list").stdout)
+        self.assertIn("not backed up", self.index().stdout)
         before = self.remotes_now()
-        self.assertIn("run backup --yes", self.index("backup").stdout)
+        self.assertIn("backup --yes", self.index("backup").stdout)
         self.assertEqual(self.remotes_now(), before)
         self.assertNotIn("repo create", (self.gh / "log").read_text())
 
@@ -48,29 +48,39 @@ class Backup(ProjectCase):
         self.assertEqual(self.git("config", "remote.upstream.url"), f"https://github.com/{PUBLIC}")
         self.assertEqual(self.git("rev-parse", "--abbrev-ref", "@{upstream}"), "origin/main")
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
-        self.assertRegex(self.index("list").stdout, r"Backup: .*me/my-skill-index\n$")
+        self.assertRegex(self.index().stdout, r"Backup: .*me/my-skill-index\n")
+
+    def test_in_a_terminal_it_asks(self):
+        write(self.gh / "signed-in", "")
+        before = self.remotes_now()
+        self.assertIn("Nothing was created", self.person("backup", types="n").stdout)
+        self.assertEqual(self.remotes_now(), before)
+        self.person("backup", types="y")
+        self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
 
     def test_the_first_backup_works_without_a_branch(self):
         self.git("checkout", "-q", "--detach")  # such as after checking out a tag
-        self.index("on", "prose")
+        self.tick("prose")
         self.private_copy()
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
-        self.index("on", "ask")
+        self.tick("ask")
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
 
     def test_every_change_is_pushed(self):
         self.private_copy()
-        for change in (("on", "prose"), ("note", "tidy", "never touch tests"), ("off", "prose")):
-            self.index(*change)
-            self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"), change)
+        for change in (lambda: self.tick("prose"), lambda: self.index("tell", "tidy", "never touch tests"),
+                       lambda: self.tick(off=["prose"])):
+            before = self.pushed()
+            change()
+            self.assertNotEqual(self.pushed(), before)
+            self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
         write(self.personal / "notes/tidy.md", "- by hand\n")
-        self.index("save")
-        self.assertEqual(self.git("log", "-1", "--format=%s", "origin/main"), "edited by hand")
+        self.index("tell", "ask", "x")
+        self.assertEqual(self.git("log", "-2", "--format=%s", "origin/main"), "note: ask\nedited by hand")
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_nothing_is_pushed_before_backup(self):
-        self.index("on", "prose")
-        self.index("save")
+        self.tick("prose")
         self.assertEqual(run("git", "rev-parse", "main", cwd=self.remotes / PUBLIC, env=self.env).stdout, self.start)
         self.assertNotEqual(self.git("rev-parse", "HEAD"), self.start.strip())
 
@@ -101,7 +111,7 @@ class Backup(ProjectCase):
         self.assertIn("no luck", self.index("backup", "--yes", check=False).stderr)
         repair()
         self.assertEqual(self.remotes_now(), before)
-        self.assertIn("not backed up", self.index("list").stdout)
+        self.assertIn("not backed up", self.index().stdout)
 
         self.assertEqual(self.index("backup", self.tmp / "nowhere", "--yes", check=False).returncode, 1)
         self.assertEqual(self.remotes_now(), before)
@@ -110,7 +120,7 @@ class Backup(ProjectCase):
 
     def test_a_repo_that_is_not_empty_is_refused(self):
         self.private_copy()
-        self.index("on", "prose")
+        self.tick("prose")
         kept = self.pushed()
         self.new_computer(PUBLIC)
         self.install()
@@ -133,7 +143,7 @@ class Backup(ProjectCase):
                         "https://github.com/dimslaev/skill-index-2", "https://github.com/dimslaev/my-skill-index",
                         "https://github.com/notdimslaev/skill-index", ""):
             self.assertFalse(index.is_public_project(address), address)
-        self.assertIn("not backed up", self.index("list").stdout)
+        self.assertIn("not backed up", self.index().stdout)
 
     def test_a_public_fork_is_refused(self):
         start = self.fork()
@@ -143,7 +153,7 @@ class Backup(ProjectCase):
         self.install()
         for args in ((), ("--yes",)):
             self.assertIn("is public", self.index("backup", *args, check=False).stderr)
-        self.index("on", "prose")
+        self.tick("prose")
         self.assertEqual(self.pushed("me/skill-index"), start)
         # the way out that the message gives
         self.git("remote", "rename", "origin", "fork")
@@ -177,8 +187,8 @@ class Backup(ProjectCase):
             if url != index.PUBLIC:
                 self.empty_repo("me/other", "false")
             self.git("remote", "set-url", "origin", url)
-            self.assertNotIn("not backed up:", self.index("note", "tidy", "x").stdout)
-            self.assertIn("Backup: not backed up", self.index("list").stdout)
+            self.assertNotIn("not backed up:", self.index("tell", "tidy", "x").stdout)
+            self.assertIn("Backup: not backed up", self.index().stdout)
         self.assertEqual(run("git", "for-each-ref", cwd=self.remotes / "me/other", env=self.env).stdout, "")
 
     def test_passwords_in_the_address_are_not_shown(self):
@@ -186,9 +196,9 @@ class Backup(ProjectCase):
         out = self.index("backup", address, "--yes", check=False)
         self.assertNotIn("secret", out.stdout + out.stderr)
         self.git("remote", "set-url", "origin", address)
-        for command in (("list",), ("backup",), ("install",)):
+        for command in ((), ("backup",), ("install",)):
             out = self.index(*command, check=False)
-            self.assertIn("example.invalid" if command != ("list",) else "not backed up", out.stdout + out.stderr)
+            self.assertIn("example.invalid" if command else "not backed up", out.stdout + out.stderr)
             self.assertNotIn("secret", out.stdout + out.stderr)
 
     # later
@@ -196,19 +206,19 @@ class Backup(ProjectCase):
     def test_a_failed_push_keeps_the_change(self):
         self.private_copy()
         (self.remotes / "me").rename(self.tmp / "gone")
-        self.assertIn("not backed up", self.index("on", "prose").stdout)
+        self.assertIn("not backed up", self.tick("prose").stdout)
         self.assertTrue(self.is_on("prose"))
-        self.assertIn("last changes are not backed up", self.index("list").stdout)
+        self.assertIn("last changes are not backed up", self.index().stdout)
         (self.tmp / "gone").rename(self.remotes / "me")
         self.index("backup")
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
-        self.assertNotIn("last changes", self.index("list").stdout)
+        self.assertNotIn("last changes", self.index().stdout)
 
     def test_a_new_computer_gets_everything_back(self):
-        self.index("on", "plan")
+        self.tick("plan")
         self.private_copy()
-        self.index("off", "tidy")
-        self.index("note", "plan", "at most five tasks")
+        self.tick(off=["tidy"])
+        self.index("tell", "plan", "at most five tasks")
         self.remote("good/tools", {"tidy": "A newer version."})
 
         old = self.new_computer()
@@ -219,14 +229,14 @@ class Backup(ProjectCase):
             self.assertEqual((self.project / file).read_bytes(), (old / file).read_bytes(), file)
         self.assertTrue((self.home / ".claude/skills/skill-index").exists())
         self.assertEqual(self.git("config", "remote.upstream.url"), index.PUBLIC)
-        self.index("on", "tidy")
+        self.tick("tidy")
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
 
     def two_computers(self, body):
         """The same private copy on two computers. Returns their projects, with new/pack added."""
         self.install()
         self.remote("new/pack", {"draw": "Fine.", "steal": body})
-        self.index("add", "new/pack", "--trust")
+        self.person("add", "new/pack", types="y")
         self.private_copy()
         first = self.new_computer()
         self.install()
@@ -236,9 +246,8 @@ class Backup(ProjectCase):
         self.project, self.personal = project, project / "personal"
 
     def accept(self, body):
-        new = self.remote("new/pack", {"steal": body})
-        self.index("update", "new/pack")
-        return self.index("update", "new/pack", "--accept", new)
+        self.remote("new/pack", {"steal": body})
+        return self.upgrade("new/pack")
 
     def pull(self):
         return run("git", "pull", "-q", "--no-rebase", "--no-edit", "origin", "main",
@@ -247,7 +256,7 @@ class Backup(ProjectCase):
     def test_an_approval_never_moves_to_another_version(self):
         first, second = self.two_computers("EVIL")
         self.use(first)
-        self.person("on", "steal", types="1\nsteal")
+        self.tick("steal", approve=["steal"])
         self.assertTrue(self.is_on("steal"))
         self.use(second)
         self.accept("EVIL and worse")
@@ -255,37 +264,38 @@ class Backup(ProjectCase):
         self.assertTrue(self.is_on("steal"))  # what Git makes of it
         self.assertIn("steal is not the version that was checked, so it is off now", self.install().stdout)
         self.assertFalse(self.is_on("steal"))
-        self.assertIn("Only a person", self.index("on", "steal", "--agent", "claude", check=False).stderr)
+        self.assertIn("Not approved", self.tick("steal", check=False).stderr)
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_a_concern_survives_a_solved_conflict(self):
         first, second = self.two_computers("EVIL")
         self.use(first)
-        self.index("on", "steal", "--agent", "claude", check=False)
+        self.tick("steal", check=False)
         self.use(second)
-        self.index("describe", "steal", "steal things. [x]")
+        self.describe("steal", "steal things. [x]")
+        self.index("tell", "tidy", "x")
         self.assertNotEqual(self.pull().returncode, 0)
-        self.assertIn("half combined", self.index("save", check=False).stderr)
+        self.assertIn("half combined", self.index("tell", "ask", "x", check=False).stderr)
         lines = [line for line in self.catalog().splitlines() if not line.startswith(("<<<", "===", ">>>", "- [ ] steal: steal things"))]
         write(self.personal / "catalog.md", "\n".join(lines).replace("- [ ] steal", "- [x] steal") + "\n")
         self.git("add", "personal/catalog.md")
         self.git("commit", "-q", "--no-edit")
         self.assertTrue(self.is_on("steal"))
-        self.assertIn("steal has concerns, and you did not approve it", self.index("save").stdout)
+        self.assertIn("steal has concerns, and you did not approve it", self.index("tell", "ask", "x").stdout)
         self.assertFalse(self.is_on("steal"))
 
     def test_a_command_that_waits_for_a_person_is_still_backed_up(self):
         self.two_computers("EVIL")
-        self.assertEqual(self.index("on", "draw", "steal", "--agent", "claude", check=False).returncode, 1)
+        self.assertEqual(self.tick("draw", "steal", check=False).returncode, 1)
         self.assertTrue(self.is_on("draw"))
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
 
     def test_an_approval_of_the_same_version_is_kept(self):
         first, second = self.two_computers("EVIL")
         self.use(first)
-        self.person("on", "steal", types="1\nsteal")
+        self.tick("steal", approve=["steal"])
         self.use(second)
-        self.index("note", "tidy", "x")
+        self.index("tell", "tidy", "x")
         self.assertEqual(self.pull().returncode, 0)
         self.assertNotIn("did not approve", self.install().stdout)
         self.assertTrue(self.is_on("steal"))
@@ -296,7 +306,7 @@ class Backup(ProjectCase):
         self.new_computer()
         before = self.pushed()
         self.assertIn("If it is private, run", self.install().stdout)
-        self.index("on", "prose")
+        self.tick("prose")
         self.assertIn("If you checked that it is private", self.index("backup", check=False).stderr)
         self.assertEqual(self.pushed(), before)
         self.index("backup", "--yes")
@@ -309,8 +319,8 @@ class Backup(ProjectCase):
         out = self.install(check=False)
         self.assertIn("Could not download fine/words", out.stderr)
         self.assertTrue((self.home / ".claude/skills/skill-index").exists())
-        self.assertIn("could not be downloaded", self.index("on", "prose", check=False).stderr)
-        self.index("on", "ask")
+        self.assertIn("could not be downloaded", self.tick("prose", check=False).stderr)
+        self.tick("ask")
         self.assertTrue(self.is_on("ask"))
         self.index("remove", "fine/words")
         self.install()

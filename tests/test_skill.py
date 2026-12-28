@@ -22,7 +22,7 @@ class SearchSkill(ProjectCase):
             return subprocess.run(command, shell=True, capture_output=True, text=True).stdout.splitlines()
 
         self.assertEqual([line.split(":")[0] for line in lines(listing)], ["- [x] tidy"])
-        self.assertEqual([line.split(":")[0] for line in lines(named)], ["- [ ] plan"])
+        self.assertEqual([line.split(":")[0] for line in lines(named)], [])
 
     def test_no_fixed_paths(self):
         for file in (ROOT / "skill").glob("*.md"):
@@ -59,8 +59,9 @@ class Prompts(unittest.TestCase):
         self.assertFalse(judge("use", ["b"], True, "ab", "Using b."))
         self.assertTrue(judge("none", [], False, "", "Canberra"))
         self.assertFalse(judge("none", [], True, "a", "Using a."))
-        self.assertTrue(judge("off", ["a"], True, "", "a is off. Turn it on?"))
-        self.assertFalse(judge("off", ["a"], True, "a", "a is off. Turn it on?"))
+        self.assertTrue(judge("off", ["a"], True, "", "a isn't one of your skills that are on."))
+        self.assertFalse(judge("off", ["a"], True, "a", "a isn't on."))
+        self.assertFalse(judge("off", ["a"], True, "", "Done with a."))
         self.assertTrue(judge("ask", ["a", "b"], True, "", "a or b?"))
         self.assertFalse(judge("ask", ["a", "b"], True, "", "Only a?"[:-1]))
 

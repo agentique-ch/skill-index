@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manage the skills in personal/. Run `python3 index.py --help`."""
+"""The skill-index command: manages the skills in personal/. Run it with --help."""
 import argparse
 import concurrent.futures
 import contextlib
@@ -27,9 +27,9 @@ CATALOG = PERSONAL / "catalog.md"
 AUTHORS = PERSONAL / "authors.md"
 REPOS = PERSONAL / "repos"
 REMOVED = REPOS / ".removed"
-SCRIPT = f"python3 '{Path(__file__).resolve()}'"
 PUBLIC = "https://github.com/agentique-ch/skill-index"
 COPY = "my-skill-index"
+UPGRADED = "SKILL_INDEX_UPGRADED"  # tells the new version that it was just started by the old one
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 REPO = re.compile(r"(?:https://)?(?:github\.com/)?([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*?)(?:\.git)?/?")
 AUTHOR = re.compile(r"- (?:https://)?github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/?")
@@ -42,6 +42,23 @@ class Stop(Exception):
     """An expected problem, shown to the user as one message."""
 
 
+def script():
+    """How to run this command, for the user: by its short name if that leads here."""
+    here = Path(__file__).resolve()
+    found = shutil.which("skill-index")
+    return "skill-index" if found and Path(found).resolve() == here else f"python3 '{here}'"
+
+
+SCRIPT = script()
+
+
+def need_person(command, why=""):
+    """Stop unless a person can answer in a terminal. No flag or environment variable replaces their answer."""
+    if not sys.stdin.isatty():
+        raise Stop(f"{why}Nothing was changed. This asks questions that only the user can answer, in their own terminal:\n"
+                   f"  {SCRIPT} {command}".rstrip())
+
+
 # --- catalog -----------------------------------------------------------------
 
 CLEAN, CONCERNS, FAILED = "nothing found", "concerns", "failed"
@@ -51,7 +68,8 @@ LINE = re.compile(
     r"(?: \(checked (?P<date>\d{4}-\d\d-\d\d) by (?P<agent>claude|opencode|nobody)(?: (?P<model>[^\s(),→]+))?: "
     rf"(?P<outcome>{CLEAN}|{CONCERNS}|{FAILED}), files (?P<files>[0-9a-f]{{40}})(?P<approved>, approved)?\))?"
     r" → (?P<path>[^→]+)")
-REPORT = re.compile(r"  - ((?:summary|concern|not checked|why it failed): .+)")
+REPORT = re.compile(r"  - ((?:summary|concern|not checked|why it failed|catalog line|needs|same job as): .+)")
+UNDESCRIBED = "not described yet"
 
 
 @dataclass
@@ -87,6 +105,15 @@ class Skill:
         needs = f" (needs {', '.join(self.needs)})" if self.needs else ""
         check = f" ({self.check})" if self.check else ""
         return f"- [{'x' if self.on else ' '}] {self.name}: {self.text}{needs}{check} → {self.path}"
+
+    @property
+    def described(self):
+        return not self.text.startswith(UNDESCRIBED)
+
+    def proposed(self, what):
+        """A part of the catalog line that the check wrote. It is used once the skill is turned on."""
+        lines = self.check.report if self.check and not self.described else []
+        return next((line[len(what) + 2:] for line in lines if line.startswith(f"{what}: ")), "")
 
     @property
     def short(self):
@@ -135,7 +162,7 @@ def parse(text):
         if line.startswith("## "):
             repo = REPO.fullmatch(line[3:])
             if not repo or repo[1] != line[3:]:
-                raise Stop(f"catalog line {number} is not a repo, written as owner/repo:\n  {line}")
+                raise Stop(f"catalog line {number} is not a repo, written as owner/name:\n  {line}")
             sections.append(Section(repo[1]))
         elif not sections:
             head.append(line)
@@ -184,7 +211,7 @@ def safe(text, keep=""):
 def quote_author(text):
     text = safe(re.sub(r"[\[\]()→`<>]", "", " ".join(text.split())))
     text = text if len(text) <= 160 else text[:157] + "..."
-    return f'not described yet, the author says "{text}"'
+    return f'{UNDESCRIBED}, the author says "{text}"'
 
 
 def find_skills(repo):
@@ -245,9 +272,6 @@ def pick_agent(names):
         return ""
     count = f"{len(names)} skill{'s' if len(names) > 1 else ''} to check first: {', '.join(names)}"
     cost = "Each check uses that agent's quota, and sends the skill's text to its model provider."
-    if not sys.stdin.isatty():
-        raise Stop(f"{count}\n{cost}\nNothing was changed. Run this again with "
-                   + " or ".join(f"--agent {agent}" for agent in found))
     print(f"\n{count}\n{cost}", *(f"  {i}. {AGENTS[agent]}" for i, agent in enumerate(found, 1)), sep="\n")
     answer = input(f"Which agent? Type {' or '.join(str(i + 1) for i in range(len(found)))}, or press Enter to stop: ").strip()
     if answer not in map(str, range(1, len(found) + 1)):
@@ -285,10 +309,14 @@ def read_files(folder, files, path):
     return found
 
 
-def make_prompt(name, files):
-    """(prompt, code). The code comes last, so an agent that can repeat it got everything. The files can't know it."""
+def make_prompt(name, files, catalog=None):
+    """(prompt, code). With a catalog, {name: text}, it also asks for the skill's catalog line. The code comes last, so an agent that can repeat it got everything. The files can't know it."""
     mark, code = secrets.token_hex(8), secrets.token_hex(8)
-    parts = [(ROOT / "security-check.md").read_text(), f"# The skill: {name}"]
+    parts = [(ROOT / "security-check.md").read_text()]
+    if catalog is not None:
+        parts += [(ROOT / "describe.md").read_text(), f"===== {mark} the catalog =====\n"
+                  + "\n".join(f"{other}: {text}" if text else other for other, text in catalog.items())]
+    parts.append(f"# The skill: {name}")
     for file, text in files:
         lines = "\n".join(f"{i}: {line}" for i, line in enumerate(text.split("\n"), 1))
         parts.append(f"===== {mark} file {json.dumps(file)} =====\n{lines}")
@@ -344,7 +372,7 @@ def kill(process):
     process.wait()
 
 
-def read_reply(reply, code):
+def read_reply(reply, code, catalog=None):
     """(outcome, report) from an agent's JSON. A reply that isn't exactly what was asked for never counts as clean."""
     def line(text, most=500):
         if not isinstance(text, str) or not text.strip():
@@ -365,33 +393,53 @@ def read_reply(reply, code):
         raise Stop("its reply could not be read") from error
     if data.get("end") != code:
         raise Stop("the agent did not show that it got every file")
-    return CONCERNS if data["concerns"] else CLEAN, report
+    return CONCERNS if data["concerns"] else CLEAN, report + (read_line(data.get("catalog"), catalog) if catalog is not None else [])
 
 
-def check_skill(agent, skill, folder, files, path):
+def read_line(line, catalog):
+    """The catalog line that an agent proposes, as lines of its report. Nothing if it can't be used: then the author's
+    own words stay. Only takes names from the catalog."""
+    try:
+        text = re.sub(r"[\[\]()→`<>]|same job as", "", safe(" ".join(line["text"].split())), flags=re.I).strip().rstrip(".")
+        words = [" ".join(re.sub(r"[^\w -]", "", word).split()) for word in line["words"]][:6]
+        needs, same = ([name for name in dict.fromkeys(line[key]) if name in catalog] for key in ("needs", "same_job"))
+    except (KeyError, TypeError, AttributeError):
+        return []
+    if not text or len(text) > 200 or text.startswith(UNDESCRIBED):
+        return []
+    words = ", ".join(word[:30] for word in words if word)
+    parts = {"catalog line": f"{text}.{words and f' [{words}]'}", "needs": ", ".join(needs),
+             "same job as": ", ".join(name for name in same if catalog[name])}  # without a text it was only guessed
+    return [f"{what}: {part}" for what, part in parts.items() if part]
+
+
+def check_skill(agent, skill, folder, files, path, catalog=None):
     check = Check(str(datetime.date.today()), "nobody", "", FAILED, files)
     try:
-        prompt, code = make_prompt(skill.name, read_files(folder, files, path))
+        prompt, code = make_prompt(skill.name, read_files(folder, files, path), catalog)
         if not agent:
             raise Stop("neither Claude Code nor OpenCode 2 is installed")
         check.agent = agent
         reply, check.model = run_agent(agent, prompt)
-        check.outcome, check.report = read_reply(reply, code)
+        check.outcome, check.report = read_reply(reply, code, catalog)
     except Stop as problem:
         check.report = [f"why it failed: {safe(' '.join(str(problem).split()))}"]
     return check
 
 
-def run_checks(agent, todo):
-    """Check skills, three at once, and put the result on each. `todo` holds (skill, folder, files, repo on disk)."""
-    if agent and agent not in installed():
-        raise Stop(f"{AGENTS[agent]} is not installed here, so nothing was checked or changed.")
+def run_checks(agent, todo, sections=()):
+    """Check skills, three at once, and put the result on each. `todo` holds (skill, folder, files, repo on disk). With
+    the catalog's sections, a skill without a line of its own gets one proposed."""
+    # Of a skill that is not described only the name is given: its author's words could speak to the checker.
+    known = {s.name: s.short if s.described else "" for section in sections for s in section.skills}
     if agent:
         print(f"Checking {len(todo)} skill{'s' if len(todo) > 1 else ''} with {AGENTS[agent]}. This can take a few minutes.",
               flush=True)
     pool = concurrent.futures.ThreadPoolExecutor(3)
     try:
-        jobs = [(found[0], pool.submit(check_skill, agent, *found)) for found in todo]
+        jobs = [(skill, pool.submit(check_skill, agent, skill, *found, None if skill.described or not sections else
+                                    {name: text for name, text in known.items() if name != skill.name}))
+                for skill, *found in todo]
         for skill, job in jobs:
             skill.check = job.result()
     except BaseException:
@@ -435,13 +483,17 @@ def git(*args, cwd=ROOT, check=True, feed=""):
     return done.stdout.strip()
 
 
+def as_someone():
+    """Options that let Git commit for a user who never told it who they are."""
+    return [] if git("config", "user.email", check=False) else [
+        "-c", "user.name=skill-index", "-c", "user.email=skill-index@localhost"]
+
+
 def commit(message):
     """Commit what changed in personal/, and nothing else in the project."""
     git("add", "-A", "--", "personal")
     if git("diff", "--cached", "--name-only", "--", "personal"):
-        who = [] if git("config", "user.email", check=False) else [
-            "-c", "user.name=skill-index", "-c", "user.email=skill-index@localhost"]
-        git(*who, "commit", "-q", "-m", message, "--", "personal")
+        git(*as_someone(), "commit", "-q", "-m", message, "--", "personal")
     written.clear()
 
 
@@ -462,10 +514,10 @@ def check_project():
     here = f"git -C '{ROOT}'"
     files = git("diff", "--name-only", "--diff-filter=U").splitlines()
     todo = ("In these files, keep what you want from both sides, with one line per skill, and delete the lines that "
-            "start with <<<<<<<, ======= and >>>>>>>:\n  " + "\n  ".join(files) + "\nAgents: ask the user which on or "
-            f"off to keep.\nThen run:\n  {here} add {shlex.join(files)}\n") if files else "Run:\n"
+            "start with <<<<<<<, ======= and >>>>>>>:\n  " + "\n  ".join(files) + "\nIf you are an agent, ask the user "
+            f"which on or off to keep.\nThen run:\n  {here} add {shlex.join(files)}\n") if files else "Run:\n"
     raise Stop(f"Two versions are only half combined, so nothing was changed. {todo}"
-               f"  {here} commit --no-edit\n  '{ROOT / 'install.sh'}'\n  {SCRIPT} save\n"
+               f"  {here} commit --no-edit\n  '{ROOT / 'install.sh'}'\n"
                f"To go back to how this computer was: {here} merge --abort")
 
 
@@ -756,8 +808,13 @@ def cmd_backup(args):
         return
     if not args.address and not args.yes:
         print(f"This creates a private GitHub repo called {COPY}: a copy of this project with your list of skills, notes "
-              "and trusted authors. Every change is pushed to it. If the user says yes, run backup --yes.")
-        return
+              "and trusted authors. Every change is pushed to it.")
+        if not sys.stdin.isatty():
+            print(f"If the user says yes, run: {SCRIPT} backup --yes")
+            return
+        if not said_yes("Create it?"):
+            print("Nothing was created.")
+            return
     if origin:
         git("remote", "rename", "origin", "upstream")
     try:
@@ -767,7 +824,7 @@ def cmd_backup(args):
             done = gh("repo", "create", COPY, "--private", "--source", str(ROOT), "--remote", "origin")
             if done.returncode:
                 raise Stop(f"The private copy was not made:\n{done.stderr.strip()}\nIf {COPY} already exists and is "
-                           "empty, run backup with its address. If it is from another computer, clone it and run its "
+                           "empty, run `backup` with its address. If it is from another computer, clone it and run its "
                            "install.sh instead.")
         start_backup(args.yes)
     except BaseException as problem:
@@ -799,19 +856,26 @@ def offer(question, changes, yes):
     if not sys.stdin.isatty():
         print("  Skipped: run install.sh in a terminal to answer, or add --yes.")
         return False
-    return input("Do this? [y/N] ").strip().lower() in ("y", "yes")
+    return said_yes("Do this?")
 
 
-def link_skill(yes):
-    target, todo = ROOT / "skill", {}
-    for folder in (".claude/skills", ".agents/skills", ".freehand/skills"):
-        link = Path.home() / folder / "skill-index"
+def said_yes(question):
+    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+
+
+def make_links(yes):
+    global SCRIPT
+    todo, targets = {}, {f"{folder}/skill-index": ROOT / "skill" for folder in (".claude/skills", ".agents/skills", ".freehand/skills")}
+    for name, target in {**targets, ".local/bin/skill-index": ROOT / "index.py"}.items():
+        link = Path.home() / name
         if link.exists() and not link.is_symlink():
             print(f"! {link} already exists and is not a link. Move it away and run this again.")
         elif link.resolve() != target:
-            todo[link] = f"{link} → {target}" + (f" (now points to {os.readlink(link)})" if link.is_symlink() else "")
-    if offer("Link the skill for Claude Code, OpenCode, Pi and Freehand?", todo.values(), yes):
-        for link in todo:
+            todo[link] = target
+    lines = [f"{link} → {target}" + (f" (now points to {os.readlink(link)})" if link.is_symlink() else "")
+             for link, target in todo.items()]
+    if offer("Link the skill for Claude Code, OpenCode, Pi and Freehand, and the skill-index command?", lines, yes):
+        for link, target in todo.items():
             try:
                 link.parent.mkdir(parents=True, exist_ok=True)
             except (FileExistsError, NotADirectoryError) as problem:
@@ -819,6 +883,11 @@ def link_skill(yes):
                 continue
             link.unlink(missing_ok=True)
             link.symlink_to(target)
+    SCRIPT = script()
+    command = Path.home() / ".local/bin/skill-index"
+    if SCRIPT != "skill-index" and command.resolve() == ROOT / "index.py":
+        print(f"\n! {command.parent} is not on your PATH, or another skill-index comes first. To run `skill-index` by its "
+              "name, add this line to your shell's settings, such as ~/.zshrc:\n  export PATH=\"$HOME/.local/bin:$PATH\"")
 
 
 def add_paragraph(yes):
@@ -860,6 +929,14 @@ def allow_reading(yes):
         file.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
 
 
+def set_up(yes):
+    """Everything outside personal/."""
+    guard()
+    make_links(yes)
+    add_paragraph(yes)
+    allow_reading(yes)
+
+
 def cmd_install(args):
     REPOS.mkdir(parents=True, exist_ok=True)
     gone = git("ls-files", "--deleted", "--", "personal").splitlines()
@@ -876,33 +953,30 @@ def cmd_install(args):
     missing = match_repos(sections)
     check_approvals()  # again, now that every repo is here
     commit("check: turned off what was not checked")
-    guard()
-    link_skill(args.yes)
-    add_paragraph(args.yes)
-    allow_reading(args.yes)
+    set_up(args.yes)
     origin = remote("origin")
     if not origin or is_public_project(origin):
-        print('\nYour choices are only on this computer. To keep a private copy on GitHub, say "back up my skills".')
+        print('\nYour choices are only on this computer. To keep a private copy on GitHub, run: ' + f"{SCRIPT} backup")
     elif not backup_address() and not is_private():
         print(f"\nYour changes are not pushed to {origin}. If it is private, run: {SCRIPT} backup")
     elif not backup_address() and offer("Push every change to your private copy?", [origin], args.yes):
         start_backup(False)
     if not args.yes and sys.stdin.isatty() and sys.stdout.isatty():
         try:
-            cmd_choose(args)
+            choose()
         except Stop as problem:  # everything else is set up, so finish
             put_back()
-            print(f"! {safe(str(problem), chr(10) + chr(9))}\nTo choose again, run: {SCRIPT} choose")
-    print('\nReady. Start a new agent session and say "show my skills".')
+            print(f"! {safe(str(problem), chr(10) + chr(9))}\nTo choose again, run: {SCRIPT} pick")
+    print(f"\nReady. Start a new agent session to use your skills. To change them, run: {SCRIPT} pick")
     if missing:
         raise Stop(f"\nCould not download {', '.join(missing)}, so those skills can't be used yet. Run install.sh again "
-                   f"later. If a repo is gone for good, run: {SCRIPT} remove OWNER/REPO")
+                   f"later. If a repo is gone for good, run: {SCRIPT} remove OWNER/NAME")
 
 
 # --- commands ----------------------------------------------------------------
 
 def pick(sections, name, prefer_on=False):
-    """The one (section, skill) meant by `name` or `owner/repo/name`."""
+    """The one (section, skill) meant by `skill` or `owner/name/skill`."""
     repo, _, short = name.rpartition("/")
     found = [(sec, sk) for sec in sections for sk in sec.skills
              if sk.name == short and (not repo or sec.repo == repo)]
@@ -925,7 +999,7 @@ def with_needs(sections, picked, quiet=False):
         if any(skill is s for _, s in seen):
             continue
         seen.append((section, skill))
-        for name in skill.needs:
+        for name in skill.needs or filter(None, skill.proposed("needs").split(", ")):
             same_repo = [(section, s) for s in section.skills if s.name == name]
             try:
                 todo.append(same_repo[0] if same_repo else pick(sections, name, prefer_on=True))
@@ -946,7 +1020,7 @@ def warn_needed(sections, gone):
 def repo_name(text):
     match = REPO.fullmatch(text.strip())
     if not match:
-        raise Stop(f"{text} is not a GitHub repo. Write it as owner/repo.")
+        raise Stop(f"{text} is not a GitHub repo. Write it as owner/name.")
     return match[1]
 
 
@@ -960,24 +1034,21 @@ def trusted(repo):
 def must_trust(repo):
     if not trusted(repo):
         author = repo.split("/")[0]
-        raise Stop(f"{author} is not on your list of trusted authors, so nothing was downloaded. If the user trusts "
+        raise Stop(f"{author} is not on your list of trusted authors, so nothing was downloaded. To trust "
                    f"them again, add this line to {AUTHORS}:\n- github.com/{author}")
 
 
-def ask_trust(repo, yes):
+def ask_trust(repo):
     """Ask about an author who is not on the list, before anything is downloaded. A yes puts them on it."""
     if trusted(repo):
         return
     author = repo.split("/")[0]
     question = (f"{author} is not on your list of trusted authors. Are you sure you want to add {repo}?\n"
-                f"Check that you trust this author: https://github.com/{repo}\nFake repos copy familiar names.")
-    if not yes:
-        if not sys.stdin.isatty():
-            raise Stop(f"{question}\nNothing was downloaded. Agents: ask the user this, and wait for the answer. "
-                       f"Only if they say yes, run:\n  {SCRIPT} add {repo} --trust")
-        print(question)
-        if input("Add it? [y/N] ").strip().lower() not in ("y", "yes"):
-            raise Stop("Nothing was downloaded.")
+                f"Check that you trust this author: https://github.com/{repo}\nFake repos copy familiar names.\n")
+    need_person(f"add {repo}", question)
+    print(question, end="")
+    if not said_yes("Add it?"):
+        raise Stop("Nothing was downloaded.")
     text = AUTHORS.read_text().rstrip("\n") if AUTHORS.exists() else "# Authors I trust\n"
     put(AUTHORS, f"{text}\n- github.com/{author}\n")
 
@@ -1029,8 +1100,8 @@ def cmd_add(args):
     head, sections = load()
     repo = repo_name(args.repo)
     if any(s.repo.lower() == repo.lower() for s in sections):
-        raise Stop(f"{repo} is already added. To get its newest version, use update.")
-    ask_trust(repo, args.trust)
+        raise Stop(f"{repo} is already added. To get its newest version, use `upgrade`.")
+    ask_trust(repo)
     section = Section(repo)
     try:
         read_version(section, place(repo), REPOS / repo)
@@ -1045,6 +1116,10 @@ def cmd_add(args):
     print(f"Added {repo}. All its skills are off, and none is checked until you turn it on:")
     for skill in section.skills:
         print(f"  {skill.name}: {skill.text}")
+    if in_terminal():
+        choose(repo)
+    else:
+        print(f"To turn them on, the user can run this in their own terminal:\n  {SCRIPT} pick")
 
 
 def cmd_remove(args):
@@ -1056,11 +1131,11 @@ def cmd_remove(args):
     if (REPOS / section.repo).exists():
         set_aside(REPOS / section.repo)
     commit(f"remove: {section.repo}")
-    print(f"Removed {section.repo}. Your notes for its skills are kept.")
+    print(f"Removed {section.repo}. Your rules for its skills are kept.")
 
 
 def saved_checks(repo, sha):
-    """The file with the checks of a version, inside the clone's own Git folder. Also shows that the user saw it."""
+    """The file with the checks of a version, inside the clone's own Git folder. So a no costs no second check later."""
     return REPOS / repo / ".git" / f"check-{sha}.json"
 
 
@@ -1085,7 +1160,8 @@ def used_outside(section, shown, sha):
 
 
 def show_update(section, sha, agent):
-    """Check and show a version. Returns the agent that was picked, so the user is asked once."""
+    """Check and show a version. Returns the section at that version, and the agent that was picked, so the user is
+    asked once."""
     path, file = REPOS / section.repo, saved_checks(section.repo, sha)
     shown = copy.deepcopy(section)
     with version(section.repo, sha) as new_files:
@@ -1123,42 +1199,48 @@ def show_update(section, sha, agent):
         print("\nChanges in other files that these skills use. No check reads them:\n"
               + safe("\n".join(f"  {name}, used by {', '.join(names)}" for name, names in outside.items()) + "\n"
                      + git(*DIFF, section.commit, sha, "--", *(f":(literal){name}" for name in outside), cwd=path), "\n\t"))
-    print(f"\nNothing has changed yet. Every change: git -C '{path}' {' '.join(DIFF)} {section.commit[:12]} {sha[:12]}"
-          f"\nTo accept this version: {SCRIPT} update {section.repo} --accept {sha}")
-    return agent
+    print(f"\nNothing has changed yet. Every change: git -C '{path}' {' '.join(DIFF)} {section.commit[:12]} {sha[:12]}")
+    return shown, agent
 
 
-def cmd_update(args):
-    head, sections = load()
-    if args.accept and len(args.repos) != 1:
-        raise Stop("Accept one repo at a time: update owner/repo --accept COMMIT")
-    chosen = [find_section(sections, repo_name(r)) for r in args.repos] or sections
-    if args.accept:
-        section, sha = chosen[0], args.accept
-        must_trust(section.repo)
-        file = saved_checks(section.repo, sha)
-        if not re.fullmatch(r"[0-9a-f]{40}", sha) or not file.exists():
-            raise Stop(f"{sha} was not shown yet. Run update {section.repo} first.")
-        saved = json.loads(file.read_text())
-        with version(section.repo, sha) as new_files:
-            changed = read_version(section, sha, new_files)
-        for name, (skill, *_) in changed.items():
-            if name not in saved:
-                raise Stop(f"{name} is on, but was not when you were shown this version. Run update {section.repo} again, "
-                           "so it is checked first.")
-            skill.check = Check(**saved[name])
-            if skill.check.blocks:
-                skill.on = False
-                print(f"! {told(skill)}\n  So it is off now. Only you can turn it on again, in your own terminal:\n"
-                      f"  {SCRIPT} on {name}")
-        save(head, sections)
-        place(section.repo, sha)
-        commit(f"update: {section.repo}")
-        print(f"Updated {section.repo}.")
+def upgrade_self():
+    """Bring this project to its newest version, if the user says yes. Then starts again as that version."""
+    source = next((name for name in ("upstream", "origin") if is_public_project(remote(name))), "")
+    if not source:
+        print("! No remote leads to the public skill-index, so skill-index itself was skipped.")
         return
-    failed, agent = [], args.agent
-    for section in chosen:
-        if args.repos:
+    git("fetch", "-q", source, "main")
+    new = git("rev-parse", "FETCH_HEAD")
+    if new == git("merge-base", "HEAD", new, check=False):
+        print("skill-index is up to date.")
+        return
+    print("\n## skill-index\nWhat is new:\n" + safe(git("log", "--no-merges", "--format=- %s", f"HEAD..{new}"), "\n"))
+    if not said_yes("Upgrade skill-index?"):
+        print("skill-index was not upgraded.")
+        return
+    try:
+        git(*as_someone(), "merge", "-q", "--no-edit", new)
+    except Stop as problem:
+        git("merge", "--abort", check=False)
+        raise Stop(f"it was not upgraded, because files of the project were changed here. {problem}") from problem
+    print("Upgraded skill-index.", flush=True)
+    os.environ[UPGRADED] = "1"
+    os.execv(sys.executable, [sys.executable, str(ROOT / "index.py"), "upgrade"])
+
+
+def cmd_upgrade(args):
+    need_person(f"upgrade {args.repo or ''}")
+    failed, agent = [], ""
+    if os.environ.pop(UPGRADED, ""):
+        set_up(False)  # the new version can bring other links or a newer hook
+    elif not args.repo:
+        try:
+            upgrade_self()
+        except Stop as problem:
+            failed.append(f"skill-index: {problem}")
+    head, sections = load()
+    for section in [find_section(sections, repo_name(args.repo))] if args.repo else list(sections):
+        if args.repo:
             must_trust(section.repo)
         elif not trusted(section.repo):
             print(f"! The author of {section.repo} is no longer on your list, so it was skipped.")
@@ -1166,85 +1248,120 @@ def cmd_update(args):
         try:
             place(section.repo, section.commit)
             sha = fetch(section.repo, REPOS / section.repo)
+            if sha == section.commit:
+                print(f"{section.repo} is up to date.")
+                continue
+            print(f"\n## {section.repo}: {section.commit[:12]} → {sha[:12]}")
+            shown, agent = show_update(section, sha, agent)
+            if not said_yes(f"Accept this version of {section.repo}? You can't go back to the old one."):
+                print(f"Kept the old version of {section.repo}.")
+                continue
+            for skill in shown.skills:
+                if skill.on and skill.check and skill.check.blocks:
+                    skill.on = False
+                    print(f"! {skill.name} is off now, because of what the check found. To turn it on anyway, run: {SCRIPT} pick")
+            save(head, [shown if some is section else some for some in sections])
+            place(section.repo, sha)
         except Stop as problem:
+            put_back()
             failed.append(f"{section.repo}: {problem}")
             continue
-        if sha == section.commit:
-            print(f"{section.repo} is up to date.")
-        elif args.check:
-            print(f"{section.repo} has a new version.")
-        else:
-            print(f"\n## {section.repo}: {section.commit[:12]} → {sha[:12]}")
-            agent = show_update(section, sha, agent)
+        sections[sections.index(section)] = shown
+        commit(f"upgrade: {section.repo}")
+        print(f"Upgraded {section.repo}.")
     if failed:
-        raise Stop("Could not check for a new version of:\n" + "\n".join(failed))
+        raise Stop("Could not upgrade:\n" + "\n".join(failed))
 
 
-def cmd_list(args):
-    signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # so `list | head` ends quietly
+def in_terminal():
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def show_list():
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # so `skill-index | head` ends quietly
     _, sections = load()
     for section in sections:
         on = [s for s in section.skills if s.on]
         print(f"\n{section.repo}: {len(on)} of {len(section.skills)} on")
         for skill in section.skills:
-            notes = " (has notes)" if (PERSONAL / "notes" / f"{skill.name}.md").exists() else ""
-            print(f"  [{'x' if skill.on else ' '}] {skill.name}: {skill.short}{skill.status}{notes}")
+            rules = " (has rules)" if notes(skill.name)[0].exists() else ""
+            print(f"  [{'x' if skill.on else ' '}] {skill.name}: {skill.short}{skill.status}{rules}")
     to = backup_address()
     print(f"\nBackup: {to or 'not backed up'}"
-          + (". The last changes are not backed up. Run backup to see why." if to and behind() else ""))
+          + (f". The last changes are not backed up. To see why, run: {SCRIPT} backup" if to and behind() else ""))
+    print(f"To turn skills on or off, the user can run this in their own terminal:\n  {SCRIPT} pick")
 
 
-def cmd_on(args):
-    head, sections = load()
-    picked = [pick(sections, name) for name in args.skills]
-    needed = [skill for _, skill in with_needs(sections, picked)]
-    unchecked = [skill for skill in needed if skill.on and not skill.check]
-    if not all(skill.on for skill in needed):
-        switch(head, sections, picked, [], args.agent, again=bool(args.agent))
-    elif unchecked and args.agent:
-        for skill in unchecked:
-            skill.on = False  # switch() turns it on again if nothing is found
-        switch(head, sections, picked, [], args.agent, were_on=unchecked)
+def use_line(sections, skill):
+    """Give a skill the catalog line that its check proposed, if it has none of its own."""
+    line, same = skill.proposed("catalog line"), skill.proposed("same job as")
+    if not line:
+        return
+    skill.needs = list(filter(None, skill.proposed("needs").split(", ")))
+    skill.text = line
+    for other in (s for section in sections for s in section.skills if s.name in same.split(", ")):
+        add_same_job(skill, other.name)
+        add_same_job(other, skill.name)
+    skill.check.report = [r for r in skill.check.report if not r.startswith(("catalog line: ", "needs: ", "same job as: "))]
+
+
+def add_same_job(skill, name):
+    """Say it in the words that SKILL.md looks for, before the search words."""
+    said = re.search(r"Same job as ([^.\[]*)\.", skill.text)
+    if said and name in re.split(r", | and ", said[1]):
+        return
+    if said:
+        skill.text = skill.text.replace(said[0], f"Same job as {said[1]}, {name}.", 1)
     else:
-        print("Already on." + (f" Not checked: {', '.join(skill.name for skill in unchecked)}. To check, run this again "
-                               f"with --agent {' or --agent '.join(AGENTS)}" if unchecked else ""))
+        words = skill.text[len(skill.short):]
+        skill.text = f"{skill.short.rstrip('.')}. Same job as {name}.{words}"
 
 
-def switch(head, sections, picked, gone, agent="", again=False, were_on=()):
+def switch(head, sections, picked, gone):
     """Turn the picked skills on, with what they need, and the gone ones off. A skill without a check of its present
-    files is checked first, and one whose check failed too if `again`. One with a concern waits for a person. The ones
-    that `were_on` are only checked, so being on is no change to report."""
-    needed = with_needs(sections, picked)
-    for section in {id(sec): sec for sec, sk in needed if not sk.on}.values():
-        place(section.repo, section.commit)
-        changed = changed_files(REPOS / section.repo)
-        if changed:
-            raise Stop(f"files in {REPOS / section.repo} were changed, so they are not what would be checked. "
-                       "Undo these changes first:\n  " + "\n  ".join(changed[:10]))
-    turn_off_refused(sections)  # a repo that moved just now can hold other files
-    wanted, todo = [(sec, sk) for sec, sk in needed if not sk.on], []
-    for section, skill in wanted:
-        path, folder = REPOS / section.repo, section.folder(skill)
-        files = fingerprints(section.repo, section.commit, {"": folder}).get("")
-        if not files:
-            raise Stop(f"{skill.name} is not in {section.repo} at this version.")
-        if skill.check and skill.check.files != files:
-            skill.check = None
-        if not skill.check or again and skill.check.outcome == FAILED and not skill.check.approved:
-            todo.append((skill, path / folder, files, path))
-    if todo:
-        run_checks(agent or pick_agent([skill.name for skill, *_ in todo]), todo)
+    files, or whose check failed, is checked first. One with a concern waits for the user to type its name."""
+    agent, tried = None, []
+    while True:  # a check can say that a skill needs another one, which has to be checked too
+        needed = with_needs(sections, picked, quiet=True)
+        for section in {id(sec): sec for sec, sk in needed if not sk.on}.values():
+            place(section.repo, section.commit)
+            changed = changed_files(REPOS / section.repo)
+            if changed:
+                raise Stop(f"files in {REPOS / section.repo} were changed, so they are not what would be checked. "
+                           "Undo these changes first:\n  " + "\n  ".join(changed[:10]))
+        turn_off_refused(sections)  # a repo that moved just now can hold other files
+        wanted, todo = [(sec, sk) for sec, sk in needed if not sk.on], []
+        for section, skill in wanted:
+            path, folder = REPOS / section.repo, section.folder(skill)
+            files = fingerprints(section.repo, section.commit, {"": folder}).get("")
+            if not files:
+                raise Stop(f"{skill.name} is not in {section.repo} at this version.")
+            if skill.check and skill.check.files != files:
+                skill.check = None
+            if not any(skill is s for s in tried) and (
+                    not skill.check or skill.check.outcome == FAILED and not skill.check.approved):
+                todo.append((skill, path / folder, files, path))
+        if not todo:
+            break
+        if agent is None:
+            agent = pick_agent([skill.name for skill, *_ in todo])
+        run_checks(agent, todo, sections)
+        tried += [skill for skill, *_ in todo]
+    with_needs(sections, picked)  # says which needs are not in the catalog
+    refused = []
+
+    def ready():
+        """The skills that nothing holds back: no concern or no from the user, in the skill itself or in one it needs."""
+        return [skill for section, skill in wanted if not skill.on and not any(
+            s.check and s.check.blocks or any(s is r for r in refused)
+            for _, s in with_needs(sections, [(section, skill)], True) if not s.on)]
 
     def turn_on():
-        """Turn on what nothing holds back: no concern in the skill itself, or in one it needs."""
-        done = []
-        for section, skill in wanted:
-            if not skill.on and not any(s.check and s.check.blocks for _, s in with_needs(sections, [(section, skill)], True)
-                                        if not s.on):
-                done.append(skill)
+        done = ready()
         for skill in done:
             skill.on = True
-        return [skill.name for skill in done if not any(skill is s for s in were_on)]
+            use_line(sections, skill)
+        return [skill.name for skill in done]
 
     def finish(**words):
         """Save it all as one change, and say what was done."""
@@ -1254,21 +1371,20 @@ def switch(head, sections, picked, gone, agent="", again=False, were_on=()):
         for line in done:
             print(line.capitalize())
 
+    for skill in gone:
+        skill.on = False
+    off = [skill.name for skill in gone]
     for _, skill in wanted:
         if not skill.check.blocks:
             print(told(skill))
-    for skill in gone:
-        skill.on = False
-    finish(on=turn_on(), off=[skill.name for skill in gone])  # kept whatever the user says below
-    warn_needed(sections, [*gone, *(skill for skill in were_on if not skill.on)])
+    if tried:
+        finish(off=off)  # the checks are kept, whatever the user says below
+        off, asked = [], ready()
+        if asked and not said_yes(f"\n{', '.join(skill.name for skill in asked)}\nTurn these on?"):
+            refused = asked
+    finish(on=turn_on(), off=off)
+    warn_needed(sections, gone)
     held = [skill for _, skill in wanted if skill.check.blocks]
-    if not held:
-        return
-    if not sys.stdin.isatty():
-        off = [(sec, sk) for sec, sk in picked if not sk.on] or [(sec, sk) for sec, sk in wanted if not sk.on]
-        raise Stop("\n".join(map(told, held)) + f"\nOnly a person can approve this, so {', '.join(sk.name for _, sk in off)} "
-                   f"{'went' if were_on else 'stayed'} off. If you are an agent, don't answer it. Show the user the above, and ask them to run this in "
-                   f"their own terminal:\n  {SCRIPT} on {' '.join(f'{sec.repo}/{sk.name}' for sec, sk in off)}")
     for skill in held:
         # Only a person can pass this. Nothing skips it: no flag, no environment variable.
         print(f"\n{told(skill)}")
@@ -1280,18 +1396,9 @@ def switch(head, sections, picked, gone, agent="", again=False, were_on=()):
         raise Stop(f"Not approved, so still off: {', '.join(off)}")
 
 
-def cmd_off(args):
-    head, sections = load()
-    picked = [pick(sections, name, prefer_on=True)[1] for name in args.skills]
-    turning = [skill for skill in picked if skill.on]
-    if not turning:
-        print("Already off.")
-        return
-    switch(head, sections, [], turning)
-
-
-def checklist(screen, sections):
-    """Let a person tick skills on the whole screen. Returns the ids of the ticked ones, or None if they cancel."""
+def checklist(screen, sections, one=False):
+    """Let a person tick skills on the whole screen. Returns the ids of the ticked ones, or None if they cancel. With
+    `one` they choose a single skill instead, to edit its rules, and that is returned."""
     import curses
     curses.raw()  # Ctrl-C comes in as a key
     try:
@@ -1310,7 +1417,8 @@ def checklist(screen, sections):
     while True:
         rows = []
         for section in sections:
-            shown = [s for s in section.skills if find.lower() in f"{section.repo} {s.name} {s.text}".lower()]
+            # for one skill only by name: the text of another can mention it, and would come first
+            shown = [s for s in section.skills if find.lower() in f"{section.repo} {s.name} {'' if one else s.text}".lower()]
             rows += [(section, None), *((section, s) for s in shown)] if shown else []
         spots = [i for i, (_, skill) in enumerate(rows) if skill]
         at = max(0, min(at, len(spots) - 1))
@@ -1321,18 +1429,23 @@ def checklist(screen, sections):
         changes = sum((id(s) in ticked) != s.on for s in skills)
 
         screen.erase()
-        put_line(0, f"Skills: {len(ticked)} of {len(skills)} on, {changes} changed", curses.A_BOLD)
+        put_line(0, "Choose the skill whose rules you want to edit" if one else
+                 f"Skills: {len(ticked)} of {len(skills)} on, {changes} changed", curses.A_BOLD)
         for y, (section, skill) in enumerate(rows[top:top + room], 1):
             if not skill:
                 on = sum(id(s) in ticked for s in section.skills)
                 put_line(y, f"{section.repo} ({on} of {len(section.skills)})", curses.A_BOLD)
                 continue
-            mark = "x" if id(skill) in ticked else " "
-            put_line(y, safe(f"  [{mark}] {skill.name}:{skill.status} {skill.short}"), curses.A_REVERSE if skill is rows[here][1] else 0)
+            if one:
+                text = f"  {skill.name}:{' (has rules)' if notes(skill.name)[0].exists() else ''} {skill.short}"
+            else:
+                text = f"  [{'x' if id(skill) in ticked else ' '}] {skill.name}:{skill.status} {skill.short}"
+            put_line(y, safe(text), curses.A_REVERSE if skill is rows[here][1] else 0)
         if not rows:
             put_line(1, "  No skill matches.")
         put_line(height - 2, f"Search: {find}{'_' if typing else ''}" if typing or find else "")
         put_line(height - 1, "type to search   enter done   esc clear" if typing else
+                 "up/down move   / search   enter open   q cancel" if one else
                  "up/down move   space on/off   / search   enter save   q cancel", curses.A_DIM)
 
         key = screen.get_wch()
@@ -1351,75 +1464,85 @@ def checklist(screen, sections):
                 find, at = find + key, 0
         elif key == "/":
             typing = True
-        elif key == " " and spots:
+        elif key == " " and spots and not one:
             ticked ^= {id(rows[here][1])}
-        elif key in ("\n", "\r", curses.KEY_ENTER):
-            return ticked
+        elif key in ("\n", "\r", curses.KEY_ENTER) and (spots or not one):
+            return rows[here][1] if one else ticked
         elif key == "q":
             return None
 
 
-def cmd_choose(args):
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise Stop(f"The checklist needs a terminal. Ask the user to run this in their own:\n  {SCRIPT} choose")
+def open_checklist(sections, **options):
     import curses
-    head, sections = load()
     curses.set_escdelay(25)
     try:
-        ticked = curses.wrapper(checklist, sections)
+        return curses.wrapper(checklist, sections, **options)
     except curses.error as error:
-        raise Stop(f"this terminal can't show the checklist ({error}). Use `on` and `off` instead.") from error
-    every = [(section, skill) for section in sections for skill in section.skills]
+        raise Stop(f"this terminal can't show the checklist ({error}). Try another one.") from error
+
+
+def choose(repo=""):
+    """Open the checklist, of one repo or of all, and do what was ticked."""
+    head, sections = load()
+    shown = [section for section in sections if repo in ("", section.repo)]
+    ticked = open_checklist(shown)
+    every = [(section, skill) for section in shown for skill in section.skills]
     changed = [] if ticked is None else [(sec, sk) for sec, sk in every if (id(sk) in ticked) != sk.on]
     if not changed:
-        print("Nothing was changed.")
+        print("Nothing was changed." if not repo else "None was turned on.")
         return
-    switch(head, sections, [(sec, sk) for sec, sk in changed if not sk.on], [sk for _, sk in changed if sk.on],
-           again=True)
+    switch(head, sections, [(sec, sk) for sec, sk in changed if not sk.on], [sk for _, sk in changed if sk.on])
 
 
-def cmd_note(args):
-    _, sections = load()
-    name = pick(sections, args.skill, prefer_on=True)[1].name
-    file = PERSONAL / "notes" / f"{name}.md"
-    old = file.read_text().rstrip() if file.exists() else f"# My notes for {name}\n"
+def notes(name):
+    """(the file with your rules for a skill, the first line of that file)."""
+    return PERSONAL / "notes" / f"{name}.md", f"# My notes for {name}"
+
+
+def cmd_tell(args):
+    name = pick(load()[1], args.skill, prefer_on=True)[1].name
+    file, title = notes(name)
+    old = file.read_text().rstrip() if file.exists() else f"{title}\n"
     put(file, f"{old}\n- {' '.join(' '.join(args.text).split())}\n")
     commit(f"note: {name}")
-    print(f"Noted for {name}. All notes for it:\n{file.read_text()}")
+    print(f"Your rules for {name}:\n{file.read_text()}")
 
 
-def cmd_save(args):
-    put_hook()  # this command also runs after an update of the project, which can bring a newer one
-    print("Everything is saved.")  # main() already commits and pushes what was edited by hand
+def find_editor():
+    """The user's editor, or the first common one that is installed. `--wait` keeps a window's command from ending early."""
+    known = ("code --wait", "cursor --wait", "zed --wait", "nano")
+    found = os.environ.get("VISUAL") or os.environ.get("EDITOR") or next((e for e in known if shutil.which(e.split()[0])), "")
+    if not found:
+        raise Stop("no editor was found. Set EDITOR to the one you use.")
+    return found
 
 
-def clean(text):
-    """One line that can't be mistaken for another part of a catalog line."""
-    return safe(re.sub(r"`|\((?:needs|checked):? [^)]*\)", "", " ".join(text.split())).strip())
-
-
-def cmd_describe(args):
-    head, sections = load()
-    section, skill = pick(sections, args.skill)
-    skill.text = clean(" ".join(args.text))
-    if args.needs is not None:
-        skill.needs = [n.removeprefix(f"{section.repo}/") for n in re.split(r"[ ,]+", args.needs) if n]
-        for name in skill.needs:
-            if "/" in name:
-                raise Stop(f"--needs takes plain names, not {name}. If more than one repo has that skill, turn on the one "
-                           "you want first.")
-            if not any(s.name == name for s in section.skills):
-                pick(sections, name, prefer_on=True)
-    match = LINE.fullmatch(str(skill))
-    if not match or (match["needs"] or "") != ", ".join(skill.needs):
-        raise Stop("That description does not fit on a catalog line.")
-    save(head, sections)
-    commit(f"describe: {skill.name}")
-    print(skill)
-
-
-AGENT = (["--agent"], {"choices": list(AGENTS), "help": "the agent that checks new or changed skills"})
-SKILLS = (["skills"], {"nargs": "+", "metavar": "skill", "help": "a name, or owner/repo/name"})
+def cmd_edit(args):
+    _, sections = load()
+    name = pick(sections, args.skill, prefer_on=True)[1].name if args.skill else ""
+    need_person(f"edit {name}")
+    if not name:
+        skill = open_checklist(sections, one=True)
+        if not skill:
+            print("Nothing was changed.")
+            return
+        name = skill.name
+    file, title = notes(name)
+    editor = find_editor()
+    put(file, file.read_text() if file.exists() else f"{title}\n\n")
+    print(f"Opening your rules for {name} in: {editor}\nSave and close the file when you are done.", flush=True)
+    try:
+        failed = subprocess.call([*shlex.split(editor), str(file)])
+    except KeyboardInterrupt:
+        failed = 0  # the editor can be another window, so keep what was saved there
+    except (OSError, ValueError) as error:
+        raise Stop(f"the editor could not start ({error}). Set EDITOR to the one you use.") from error
+    if failed:
+        raise Stop(f"{editor} ended with an error, so the rules for {name} were not changed.")
+    if file.exists() and file.read_text().strip() in ("", title):
+        put(file, "")
+    commit(f"note: {name}")
+    print(f"Your rules for {name}:\n{file.read_text()}" if file.exists() else f"There are no rules for {name}.")
 
 
 def only_one():
@@ -1431,47 +1554,63 @@ def only_one():
         raise Stop("another command is changing your skills, so nothing was changed. Try again when it is done.") from error
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(prog="index.py", description="Manage your skills.")
-    commands = parser.add_subparsers(dest="command", required=True, metavar="command")
+ABOUT = """Manage the skills that your coding agents can use. A skill is checked by a separate agent before it is turned on, unless
+its files were checked before."""
+MORE = f"""Changes to these files by hand are saved too, by the next command that changes something:
+  {CATALOG}  a skill's line: what it does, when to use it
+  {AUTHORS}  the authors you trust
+  {PERSONAL / 'notes'}/  your rules for each skill, which win over the skill
 
-    def command(name, run, text, *arguments):
-        sub = commands.add_parser(name, help=text, description=text)
+Agents: `tell`, `remove`, and `add` for a trusted author ask nothing, so you can run them when the user asks.
+`pick` prints all skills when it is not run in a terminal.
+Everything else is answered by the user in their own terminal. Give them the command to run, and never answer for them."""
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="skill-index", epilog=MORE.replace("%", "%%"),
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", metavar="command", help=argparse.SUPPRESS)
+    examples = []
+
+    def command(name, run, example, text, *arguments):
+        examples.append((f"{name} {example}", text))
+        sub = commands.add_parser(name, description=f"{text}\n\nexample: skill-index {name} {example}",
+                                  formatter_class=argparse.RawDescriptionHelpFormatter)
         for flags, options in arguments:
             sub.add_argument(*flags, **options)
         sub.set_defaults(run=run)
 
-    command("list", cmd_list, "show all skills by repo, and which are on")
-    command("on", cmd_on, "check skills and turn them on, with what they need", SKILLS, AGENT)
-    command("off", cmd_off, "turn skills off", SKILLS)
-    command("choose", cmd_choose, "tick skills on and off in a list")
-    command("note", cmd_note, "remember a rule for a skill",
-            (["skill"], {}), (["text"], {"nargs": "+", "help": "the rule, in the user's words"}))
-    command("save", cmd_save, "save and back up what was edited by hand, such as a note")
-    command("describe", cmd_describe, "write a skill's catalog line",
-            (["skill"], {}), (["text"], {"nargs": "+", "help": "what it does. [search, words]"}),
-            (["--needs"], {"metavar": "NAMES", "help": "skills it can't work without, or an empty text for none"}))
-    command("add", cmd_add, "add a repo, with all its skills off", (["repo"], {"help": "owner/repo"}),
-            (["--trust"], {"action": "store_true", "help": "the user said yes to an author who is not on their list"}))
-    command("remove", cmd_remove, "remove a repo, but keep your notes", (["repo"], {"help": "owner/repo"}))
-    command("update", cmd_update, "show what changed in your repos, or accept a version you were shown",
-            (["repos"], {"nargs": "*", "metavar": "repo", "help": "owner/repo, or nothing for all"}),
-            (["--check"], {"action": "store_true", "help": "only say which repos have a new version"}),
-            (["--accept"], {"metavar": "COMMIT", "help": "use this version"}), AGENT)
-    command("install", cmd_install, "set everything up, safe to run again",
-            (["--yes"], {"action": "store_true", "help": "answer yes to every question"}))
-    command("backup", cmd_backup, "keep a private copy on GitHub, and push every change to it",
+    command("pick", lambda _: choose(), "", "tick skills on or off: space to tick, / to search, enter to save")
+    skill = {"help": "a skill's name, or owner/name/skill if two repos have it"}
+    command("tell", cmd_tell, "code-simplification keep my comments", "add a rule of your own that wins over the skill",
+            (["skill"], skill), (["text"], {"nargs": "+", "metavar": "rule", "help": "such as: keep my comments"}))
+    command("edit", cmd_edit, "code-simplification", "change or delete your rules in your editor. Without a name, choose from a list",
+            (["skill"], {"nargs": "?", **skill}))
+    command("add", cmd_add, "addyosmani/agent-skills", "add a repo, then pick its skills. Asks if you trust a new author",
+            (["repo"], {"help": "owner/name"}))
+    command("remove", cmd_remove, "addyosmani/agent-skills", "remove a repo, but keep your rules",
+            (["repo"], {"help": "owner/name"}))
+    command("upgrade", cmd_upgrade, "", "show what is new in skill-index and each repo, and ask first",
+            (["repo"], {"nargs": "?", "help": "owner/name, for only that one"}))
+    command("backup", cmd_backup, "", "keep a private copy on GitHub, and push every change to it",
             (["address"], {"nargs": "?", "help": "an empty private repo you made yourself"}),
             (["--yes"], {"action": "store_true", "help": "the user said yes, and an address they gave is private"}))
+    command("install", cmd_install, "", "set everything up, safe to run again",
+            (["--yes"], {"action": "store_true", "help": "answer yes to every question"}))
+    parser.usage = "skill-index <command>"
+    width = max(len(example) for example, _ in examples)
+    parser.description = f"{ABOUT}\n\n" + "\n".join(f"  skill-index {example:<{width}}  # {text}" for example, text in examples)
+    parser.set_defaults(run=lambda _: choose())  # without a command
     args = parser.parse_args(argv)
     try:
-        if args.command != "list":
-            only_one()
-            signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so a stopped command is put back too
-        check_project()
-        if args.command == "list":
-            args.run(args)
+        args.command = args.command or "pick"
+        if args.command == "pick" and not in_terminal():
+            check_project()
+            show_list()
             return 0
+        only_one()
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so a stopped command is put back too
+        check_project()
         if args.command != "install" and CATALOG.exists():
             check_approvals()  # also stops here if the catalog can't be read, so that is never committed
             commit("edited by hand")  # keep it out of this command's own commit

@@ -38,17 +38,17 @@ class Malicious(ProjectCase):
 
     def test_its_skills_stay_off_for_agents(self):
         for name in ("helper", "packed"):
-            for out in (self.index("on", name, "--agent", "claude", check=False), self.piped("on", name, text=f"{name}\n")):
-                self.assertEqual(out.returncode, 1)
+            self.assertEqual(self.tick(name, check=False).returncode, 1)
+            self.piped(text=f"{name}\n")
             self.assertFalse(self.is_on(name))
         self.assertEqual(self.checked(), ["helper"])  # the other one has a node_modules
 
     def test_nothing_from_the_repo_ran(self):
-        self.index("on", "helper", "packed", "sneaky", "--agent", "opencode", check=False)
-        self.person("on", "helper", types="helper")
+        self.tick("helper", "packed", "sneaky", agent="opencode", check=False)
+        self.tick("helper", approve=["helper"])
         self.remote("evil/pack", {"helper": "EVIL again"})
-        self.index("update", "evil/pack", "--agent", "claude")
-        self.index("list")
+        self.upgrade("evil/pack", yes=False)
+        self.index()
         self.index("remove", "evil/pack")
         self.assertFalse(self.proof.exists())
 

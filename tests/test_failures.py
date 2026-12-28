@@ -55,9 +55,9 @@ class Failures(ProjectCase):
         (self.remotes / "fine").rename(self.tmp / "gone")
         self.assertIn("Could not download fine/words", self.install(check=False).stderr)
         self.assertTrue(self.tidy().exists())
-        self.assertIn("could not be downloaded", self.index("on", "prose", check=False).stderr)
+        self.assertIn("could not be downloaded", self.tick("prose", check=False).stderr)
         (self.tmp / "gone").rename(self.remotes / "fine")
-        self.index("on", "prose")
+        self.tick("prose")
         self.assertTrue((self.personal / "repos/fine/words/skills/prose/SKILL.md").exists())
 
     def test_a_repo_that_is_not_trusted_is_never_downloaded(self):
@@ -73,33 +73,34 @@ class Failures(ProjectCase):
         self.installed()
         before = self.snapshot()
         repair = self.break_git('*" commit -q "*')
-        for command in (("on", "prose"), ("note", "tidy", "x"), ("remove", "good/tools")):
+        self.assertEqual(self.tick("prose", check=False).returncode, 1)
+        self.assertEqual(self.snapshot(), before)
+        for command in (("tell", "tidy", "x"), ("remove", "good/tools")):
             self.assertEqual(self.index(*command, check=False).returncode, 1)
             self.assertEqual(self.snapshot(), before, command)
         note = write(self.personal / "notes/tidy.md", "by hand\n")
-        self.assertEqual(self.index("save", check=False).returncode, 1)
-        self.assertEqual(self.index("on", "prose", check=False).returncode, 1)
+        self.assertEqual(self.tick("prose", check=False).returncode, 1)
         self.assertEqual(note.read_text(), "by hand\n")
         self.assertFalse(self.is_on("prose"))
         repair()
-        self.index("save")
-        self.assertEqual(self.git("log", "-1", "--format=%s"), "edited by hand")
+        self.index("tell", "ask", "x")
+        self.assertEqual(self.git("log", "-2", "--format=%s"), "note: ask\nedited by hand")
 
     def test_a_catalog_that_cannot_be_read_is_not_committed(self):
         self.installed()
         good = self.catalog()
         write(self.personal / "catalog.md", good.replace("- [x] tidy", "- [y] tidy"))
-        self.assertIn("not in the right format", self.index("on", "prose", check=False).stderr)
+        self.assertIn("not in the right format", self.tick("prose", check=False).stderr)
         self.assertIn("[y] tidy", self.catalog())
         self.assertEqual(self.git("status", "--porcelain"), "M personal/catalog.md")
         write(self.personal / "catalog.md", good)
-        self.index("on", "prose")
+        self.tick("prose")
 
     def test_a_lock_stops_a_command_before_it_starts(self):
         self.installed()
         before = self.snapshot()
         write(self.project / ".git/index.lock", "")
-        self.assertIn("index.lock", self.index("on", "prose", check=False).stderr)
+        self.assertIn("index.lock", self.tick("prose", check=False).stderr)
         self.assertEqual(self.snapshot(), before)
 
     # updates
@@ -113,38 +114,37 @@ class Failures(ProjectCase):
         default.write_text("commit ".join(section))
         self.install()
         self.remote("good/tools", {"tidy": "Something else entirely."})
-        out = self.index("update", "good/tools", "--agent", "claude").stdout.split("Changes in skills that are on:")[1]
+        out = self.upgrade("good/tools", yes=False).stdout.split("Changes in skills that are on:")[1]
         self.assertIn("tidy moved from extra-tidy to skills/tidy", out)
         self.assertIn("+Something else entirely.", out)
 
     def test_a_failed_check_of_an_update_is_tried_again(self):
         self.installed()
-        new = self.remote("good/tools", {"tidy": "Second version."})
+        self.remote("good/tools", {"tidy": "Second version."})
         real = os.readlink(self.bin / "claude")
         (self.bin / "claude").unlink()
         write(self.bin / "claude", "#!/bin/sh\nexit 1\n").chmod(0o755)
-        self.assertIn("tidy: the check failed", self.index("update", "good/tools", "--agent", "claude").stdout)
+        self.assertIn("tidy: the check failed", self.upgrade("good/tools", yes=False).stdout)
         (self.bin / "claude").unlink()
         (self.bin / "claude").symlink_to(real)
-        self.assertIn("tidy: nothing found", self.index("update", "good/tools", "--agent", "claude").stdout)
-        self.index("update", "good/tools", "--accept", new)
+        self.assertIn("tidy: nothing found", self.upgrade("good/tools", yes=False).stdout)
+        self.upgrade("good/tools")
         self.assertTrue(self.is_on("tidy"))
 
     def test_a_repo_that_is_no_longer_trusted_is_not_updated(self):
         self.installed()
         new = self.remote("good/tools", {"tidy": "Second version."})
-        self.index("update", "good/tools", "--agent", "claude")
         write(self.personal / "authors.md", "- github.com/fine\n")
-        self.assertIn("nothing was downloaded", self.index("update", "good/tools", "--agent", "claude", check=False).stderr)
-        self.assertEqual(self.index("update", "good/tools", "--accept", new, check=False).returncode, 1)
-        out = self.index("update", "--check").stdout
+        self.assertIn("nothing was downloaded", self.upgrade("good/tools", yes=False, check=False).stderr)
+        out = self.upgrade().stdout
+        self.assertNotIn(new, self.catalog())
         self.assertIn("The author of good/tools is no longer on your list", out)
         self.assertIn("fine/words is up to date", out)
 
-    def test_check_goes_on_after_a_repo_that_is_gone(self):
+    def test_upgrade_goes_on_after_a_repo_that_is_gone(self):
         self.installed()
         (self.remotes / "good").rename(self.tmp / "gone")
-        out = self.index("update", "--check", check=False)
+        out = self.upgrade(check=False)
         self.assertIn("fine/words is up to date", out.stdout)
         self.assertIn("good/tools", out.stderr)
 
@@ -153,8 +153,7 @@ class Failures(ProjectCase):
     def test_checks_are_kept_when_the_user_stops_at_the_question(self):
         self.installed()
         self.add("new/pack", {"draw": "Fine.", "steal": "EVIL"})
-        code, out = self.press("on", "draw", "steal", "--agent", "claude", key="\x03", at="to turn it on anyway")
-        self.assertEqual(code, 130, out)
+        self.assertEqual(self.tick("draw", "steal", interrupt="to turn it on anyway", check=False).returncode, 130)
         self.assertEqual((self.is_on("draw"), self.is_on("steal")), (True, False))
         self.assertIn(": concerns, files ", self.line("steal"))
         self.assertEqual(self.git("status", "--porcelain"), "")
@@ -165,11 +164,12 @@ class Failures(ProjectCase):
         before = self.snapshot()
         shutil.rmtree(self.home / ".freehand")
         for key in ("\x03", "\x04"):
-            for args, at in ((("on", "draw"), "Which agent?"), (("add", "other/things"), "Add it?"), (("install",), "Do this?")):
+            for args, at in ((("add", "other/things"), "Add it?"), (("install",), "Do this?")):
                 code, out = self.press(*args, key=key, at=at)
                 self.assertEqual(code, 130, out)
                 self.assertIn("Stopped. Nothing more was changed.", out)
                 self.assertNotIn("Traceback", out)
+        self.assertIn("Stopped.", self.tick("draw", interrupt="Which agent?", check=False).stderr)
         self.assertEqual({**before, **self.snapshot()}, before)
         self.assertFalse((self.home / ".freehand").exists())
         self.assertEqual(self.git("status", "--porcelain"), "")
@@ -178,24 +178,21 @@ class Failures(ProjectCase):
         self.installed()
         write(self.tidy().parent / ".DS_Store", "x")
         write(self.tidy().parent / "__pycache__/a.pyc", "x")
-        self.index("on", "ask")
+        self.tick("ask")
         write(self.tidy().parent / "extra.md", "x")
-        self.assertIn("skills/tidy/extra.md", self.index("on", "plan", check=False).stderr)
+        self.assertIn("skills/tidy/extra.md", self.tick("plan", check=False).stderr)
 
     def test_needs_have_to_be_in_the_catalog(self):
         self.installed()
-        before = self.catalog()
-        self.assertIn("no skill called nope", self.index("describe", "tidy", "x. [x]", "--needs", "ask nope", check=False).stderr)
-        self.assertEqual(self.catalog(), before)
+        self.add("new/pack", {"draw": "NEEDS nope NEEDS ask"})
+        self.tick("draw")
+        self.assertIn("(needs ask)", self.line("draw"))
 
     def test_needs_when_two_repos_share_a_name(self):
         self.installed()
         self.add("other/pack", {"ask": "Ask.", "deep": "Use ask."})
-        for needs in ("ask", "other/pack/ask"):
-            self.index("describe", "deep", "go deep. [deep]", "--needs", needs)
-            self.assertIn("- [ ] deep: go deep. [deep] (needs ask) →", self.catalog())
-        self.assertIn("plain names", self.index("describe", "deep", "x", "--needs", "good/tools/ask", check=False).stderr)
-        self.index("on", "deep", "--agent", "claude")
+        self.describe("deep", "go deep. [deep]", "ask")
+        self.tick("deep")
         self.assertIn("[x] ask", self.catalog().split("## other/pack")[1])
 
     # odd repos
@@ -212,7 +209,7 @@ class Failures(ProjectCase):
         out = self.index("add", "odd/pack").stdout
         self.assertNotIn("\x1b", out + self.catalog())
         self.assertNotIn("forged", self.catalog())
-        self.index("list")
+        self.index()
 
     def test_a_repo_cannot_run_code_through_a_forged_section(self):
         self.installed()
@@ -224,7 +221,7 @@ class Failures(ProjectCase):
                            f'\tuploadpack = "touch {proof} #"\n'})
         self.trust("odd/pack")
         self.index("add", "odd/pack")
-        self.index("update", "--check", check=False)
+        self.upgrade(check=False)
         self.assertFalse(proof.exists())
 
     def test_links_that_go_in_circles(self):
@@ -246,12 +243,12 @@ class Failures(ProjectCase):
         write(other / "personal/notes/plan.md", "short\n")
         for command in (("add", "-A"), ("commit", "-qm", "note: plan"), ("push", "-q")):
             run("git", *command, cwd=other, env=self.env)
-        self.assertIn("changes from another computer", self.index("on", "prose").stdout)
-        self.assertIn("last changes are not backed up", self.index("list").stdout)
+        self.assertIn("changes from another computer", self.tick("prose").stdout)
+        self.assertIn("last changes are not backed up", self.index().stdout)
         self.git("pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
         self.install()
         self.index("backup")
-        self.assertNotIn("last changes", self.index("list").stdout)
+        self.assertNotIn("last changes", self.index().stdout)
         self.assertTrue(self.is_on("prose"))
         self.assertTrue((self.personal / "notes/plan.md").exists())
 
@@ -261,20 +258,20 @@ class Failures(ProjectCase):
         self.installed()
         self.add("new/pack", {"slow": "x"})
         write(self.bin / "wait", "")
-        checking = subprocess.Popen([sys.executable, self.project / "index.py", "on", "slow", "--agent", "claude"], env=self.env,
+        checking = subprocess.Popen(self.answering(on=["slow"]), env=self.env,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for _ in range(200):
                 if self.calls():
                     break
                 time.sleep(0.05)
-            self.assertIn("another command", self.index("off", "tidy", check=False).stderr)
+            self.assertIn("another command", self.tick(off=["tidy"], check=False).stderr)
             self.assertIn("another command", run(self.project / "install.sh", "--yes", env=self.env, check=False).stderr)
-            self.index("list")
+            self.index()
         finally:
             write(self.bin / "go", "")
             self.assertEqual(checking.wait(30), 0)
-        self.index("off", "tidy")
+        self.tick(off=["tidy"])
         self.assertFalse(self.is_on("tidy"))
         self.assertTrue(self.is_on("slow"))
 
@@ -284,7 +281,7 @@ class Failures(ProjectCase):
             write(self.personal / place / ".DS_Store", "x")
         write(self.personal / "__pycache__/x.pyc", "x")
         self.assertEqual(self.git("status", "--porcelain"), "")
-        self.index("on", "plan")
+        self.tick("plan")
         self.assertTrue(self.is_on("plan"))
         self.index("remove", "good/tools")
         self.assertFalse((self.personal / "repos/good").exists())
@@ -293,12 +290,11 @@ class Failures(ProjectCase):
     def test_a_repo_or_setting_cannot_hide_a_change(self):
         self.remote("good/tools", {}, {".gitattributes": "*.md -diff\n"})
         self.install()
-        old = self.remote("good/tools", {"ask": "Ask twice."})
-        self.index("update", "good/tools", "--agent", "claude")
-        self.index("update", "good/tools", "--accept", old)
+        self.remote("good/tools", {"ask": "Ask twice."})
+        self.upgrade("good/tools")
         self.remote("good/tools", {"tidy": "A harmful line."})
         run("git", "config", "--global", "diff.external", "true", env=self.env)
-        out = self.index("update", "good/tools", "--agent", "claude").stdout
+        out = self.upgrade("good/tools", yes=False).stdout
         self.assertIn("+A harmful line.", out)
         command = re.search(r"Every change: (.*)", out)[1]
         self.assertIn("+A harmful line.", run("sh", "-c", command, env=self.env).stdout)
@@ -311,12 +307,12 @@ class Failures(ProjectCase):
         self.private_copy()
         first = self.new_computer()
         self.install()
-        for args in (("add", "two/pack"), ("off", "tidy")):
-            run(sys.executable, first / "index.py", *args, env=self.env)
+        run(sys.executable, first / "index.py", "add", "two/pack", env=self.env)
+        run(*self.answering(off=["tidy"], project=first), env=self.env)
         self.index("add", "one/pack")
-        self.assertIn("If Git reports a conflict", self.index("on", "plan").stdout)
+        self.assertIn("If Git reports a conflict", self.tick("plan").stdout)
         run("git", "pull", "-q", "--no-rebase", "origin", "main", cwd=self.project, env=self.env, check=False)
-        for command in (("list",), ("off", "tidy"), ("backup",), ("install",)):
+        for command in ((), ("tell", "tidy", "x"), ("backup",), ("install",)):
             out = self.index(*command, check=False)
             self.assertEqual(out.returncode, 1, command)
             self.assertIn("half combined", out.stderr)
@@ -330,20 +326,20 @@ class Failures(ProjectCase):
                 kept.append(line)
             seen.add(path)
         write(self.personal / "catalog.md", "\n".join(kept) + "\n")
-        for command in re.findall(r"^  (git .* (?:add|commit) .*|'.*install.sh'|python3 .* save)$", out.stderr, re.M):
+        for command in re.findall(r"^  (git .* (?:add|commit) .*|'.*install.sh')$", out.stderr, re.M):
             run("sh", "-c", command, env=self.env)
         for repo in ("one/pack", "two/pack"):
             self.assertEqual(self.catalog().count(f"## {repo}\n"), 1)
             self.assertTrue((self.personal / "repos" / repo / f"skills/{repo[:3]}/SKILL.md").exists(), repo)
         self.assertTrue(self.is_on("plan"))
         self.assertEqual(self.git("rev-parse", "HEAD"), self.pushed())
-        self.assertNotIn("last changes", self.index("list").stdout)
+        self.assertNotIn("last changes", self.index().stdout)
 
     def test_git_in_the_middle_of_something_else(self):
         self.installed()
-        self.index("on", "prose")
+        self.tick("prose")
         (self.project / ".git/rebase-merge").mkdir()
-        self.assertIn("in the middle of something", self.index("off", "prose", check=False).stderr)
+        self.assertIn("in the middle of something", self.tick(off=["prose"], check=False).stderr)
         self.assertTrue(self.is_on("prose"))
 
 

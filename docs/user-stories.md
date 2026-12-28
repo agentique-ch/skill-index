@@ -11,13 +11,13 @@ What users can do. These are the guideline for this project.
 
 - I can work as usual, and my agent picks the right skill by itself.
 - I can see which skill it is using.
-- I can name a skill to use it. If it is off, my agent offers to turn it on.
+- I can name a skill to use it. If it is off, my agent says so and works without it.
 - I get asked only when two skills conflict.
 
 ## Choose skills
 
-- I can say "show my skills" to see them all by repo, and which are on.
-- I can turn a skill on or off by asking.
+- I can run `skill-index pick` in my terminal to see all my skills by repo, and tick the ones I want on.
+- I can manage my skills with one command, and its `--help` explains everything. My agent can run it for me, but only I can answer its questions.
 
 ## Add skills
 
@@ -39,6 +39,7 @@ What users can do. These are the guideline for this project.
 ## Make them mine
 
 - I can say "with humanizer, never change quotes", and it is remembered every time.
+- I can also add, change or delete my rules in the terminal, with `skill-index tell` and `skill-index edit`.
 - I can keep my notes when the original skill updates.
 
 ## Keep a private copy

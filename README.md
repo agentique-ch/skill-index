@@ -21,7 +21,7 @@
   </tr>
   <tr>
     <td width="50%" valign="top"><b>Security scan</b><br>A headless agent scans each skill you turn on for prompt injection, data theft and destructive commands.</td>
-    <td width="50%" valign="top"><b>Persistent overrides</b><br>Per-skill memory in <code>personal/notes/&lt;skill&gt;.md</code> overrides the skill's own instructions.</td>
+    <td width="50%" valign="top"><b>Persistent rules</b><br>Your own rules for a skill, in <code>personal/notes/&lt;skill&gt;.md</code>, win over the skill's own instructions.</td>
   </tr>
 </table>
 
@@ -43,21 +43,23 @@ Needs Git and Python 3.9 or newer. Only Claude Code is tested so far.
 
 The agent matches each task against the skills that are on, and names the one it uses. If two do the same job, it asks.
 
-Manage skills by prompting the agent:
+Manage skills with the `skill-index` command in your terminal:
 
-| Prompt | Result |
+| Command | Result |
 |---|---|
-| "show my skills" | Lists all skills by repo, and which are on |
-| "turn on tdd" | Scans the skill, then turns it on |
-| "with humanizer, never change quotes" | Saves the rule to `personal/notes/humanizer.md` |
-| "add the repo owner/name" | Adds its skills to the catalog, all off |
-| "update my skills" | Shows the diff. You accept it or keep the old version |
+| `skill-index pick` | Opens the checklist, to turn skills on and off |
+| `skill-index tell code-simplification keep my comments` | Adds a rule for that skill, in `personal/notes/code-simplification.md` |
+| `skill-index edit code-simplification` | Opens your rules for that skill in your editor |
+| `skill-index edit` | Lets you choose the skill from a list first |
+| `skill-index add addyosmani/agent-skills` | Adds a repo, then lets you pick its skills |
+| `skill-index remove addyosmani/agent-skills` | Removes a repo, and keeps your rules |
+| `skill-index upgrade` | Shows what is new in skill-index and in each repo. You accept it or keep the old version |
 
-To open the checklist again, run `python3 index.py choose` in the `skill-index` folder.
+Your agent can run it for you, such as when you say "with humanizer, never change quotes". When a command asks something, the agent gives it to you to run.
 
 ## Security
 
-A skill is a set of instructions the agent follows with access to your files and shell. Before one is turned on, a separate headless Claude Code or OpenCode session reads every file in its folder. That session has no tools, so a prompt injection in the skill can't run commands or touch your files. The default skills are not scanned until you ask, such as "scan humanizer".
+A skill is a set of instructions the agent follows with access to your files and shell. Before one is turned on, a separate headless Claude Code or OpenCode session reads every file in its folder. That session has no tools, so a prompt injection in the skill can't run commands or touch your files. The default skills are on without a scan. To scan one, turn it off, then on again.
 
 The scan reports:
 
@@ -72,9 +74,9 @@ Repos from authors who are not on [your trusted list](authors.default.md) are ad
 
 ## Backup
 
-Stores your catalog, overrides and trusted authors in a private GitHub repo.
+Stores your catalog, rules and trusted authors in a private GitHub repo.
 
-1. **Back up.** Say "back up my skills" once. Every later change is pushed automatically.
+1. **Back up.** Run `skill-index backup` once. Every later change is pushed automatically.
 2. **Restore.** On a new computer, clone your private repo instead of this one, and run its `./install.sh`.
 
 Needs GitHub's `gh` tool, signed in. Without a backup, they exist only on your computer.
@@ -88,4 +90,4 @@ The default repos are:
 - [blader/humanizer](https://github.com/blader/humanizer)
 - [danicat/skills](https://github.com/danicat/skills)
 
-Add as many as you want with `add repo https://github.com/owner/name`. Each skill belongs to its author and keeps its own license.
+Add as many as you want with `skill-index add owner/name`. Each skill belongs to its author and keeps its own license.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stands in for Claude Code and OpenCode, whichever name it is run by. It reads a security check from standard input.
 A skill with EVIL in it gives a concern, NEARBY one file that was not checked, and BREAKS, GARBLED and SHORTENED a check
-that fails in different ways. Every run is one line in calls.log, next to the name it was run by."""
+that fails in different ways. NEEDS x and TWIN x name another skill for its catalog line. Every run is one line in calls.log, next to the name it was run by."""
 import json
 import os
 import re
@@ -26,6 +26,9 @@ if "BREAKS" in files:
     sys.exit("agent crashed")
 reply = {"summary": f"Does {name}.", "concerns": [], "not_checked": ["../shared.md"] if "NEARBY" in files else [],
          "end": "?" if "SHORTENED" in files else prompt.split()[-1]}
+if "# Its catalog line" in prompt:
+    reply["catalog"] = {"text": f"Does {name}", "words": [name, "test"], "needs": re.findall(r"NEEDS (\S+)", files),
+                        "same_job": re.findall(r"TWIN (\S+)", files)}
 for file, text in re.findall(r'===== \w+ file "(.*?)" =====\n(.*?)(?=\n\n===== |\Z)', files, re.S):
     for line in text.split("\n"):
         number, _, words = line.partition(": ")

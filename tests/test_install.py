@@ -26,6 +26,25 @@ class Install(ProjectCase):
         self.assertEqual(self.git("ls-files", "personal").splitlines(), ["personal/authors.md", "personal/catalog.md"])
         self.assertEqual(self.git("log", "-1", "--format=%s"), "install")
 
+    def test_the_command_gets_a_short_name(self):
+        out = self.install().stdout
+        self.assertIn('export PATH="$HOME/.local/bin:$PATH"', out)
+        self.assertIn(f"run: python3 '{self.project}/index.py'", out)
+        self.env["PATH"] = f"{self.home}/.local/bin:{self.env['PATH']}"
+        out = self.install().stdout
+        self.assertNotIn("export PATH", out)
+        self.assertTrue(out.endswith("To change them, run: skill-index pick\n"), out)
+        self.assertIn("good/tools: 1 of 3 on", run("skill-index", env=self.env).stdout)
+
+    def test_help_shows_every_command_with_an_example(self):
+        out = self.index("--help").stdout
+        for line in ("skill-index pick ", "skill-index tell code-simplification keep my comments  # ",
+                     "skill-index edit code-simplification ",
+                     "skill-index add addyosmani/agent-skills ", "skill-index remove addyosmani/agent-skills ", "skill-index upgrade ",
+                     "skill-index backup ", "skill-index install "):
+            self.assertIn(f"\n  {line}", out)
+        self.assertIn("example: skill-index add addyosmani/agent-skills", self.index("add", "--help").stdout)
+
     def test_running_it_twice_changes_nothing(self):
         self.install()
         before, commit = self.snapshot(), self.git("rev-parse", "HEAD")

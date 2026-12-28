@@ -6,10 +6,10 @@ from helpers import ProjectCase
 class EndToEnd(ProjectCase):
     def test_choose_skills_and_make_them_mine(self):
         self.installed()
-        self.assertIn("tidy", self.index("list").stdout)
-        self.index("on", "plan")
-        self.index("off", "tidy")
-        self.index("note", "plan", "at most five tasks")
+        self.assertIn("tidy", self.index().stdout)
+        self.tick("plan")
+        self.tick(off=["tidy"])
+        self.index("tell", "plan", "at most five tasks")
 
         self.install()  # a second install keeps every choice
         self.assertEqual([self.is_on(n) for n in ("plan", "ask", "tidy")], [True, True, False])

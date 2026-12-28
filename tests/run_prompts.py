@@ -59,7 +59,7 @@ def judge(kind, skills, found, opened, text, paths, needs):
     if not all(name in text for name in skills):
         return False, "did not name the skill" + "s" * (len(skills) > 1)
     if kind == "off":
-        return bool(re.search(r"\b(off|on)\b", text) and "?" in text), "offered to turn it on"
+        return bool(re.search(r"(n['’]t|\bnot\b|\bno\b|\boff\b)", text)), "said it is not on"
     return "?" in text, "asked which one"
 
 

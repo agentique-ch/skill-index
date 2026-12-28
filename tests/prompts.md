@@ -4,7 +4,7 @@ Run with `python3 tests/run_prompts.py claude`. The runner reads this table. An 
 
 - `use X`: skill-index led to X, X was read, and the agent said "Using X".
 - `none`: no skill from the catalog was read.
-- `off X`: X was not read, and the agent offered to turn it on.
+- `off X`: X was not read, and the agent said it is not one of the skills that are on.
 - `ask X, Y`: neither was read, and the agent asked which one.
 
 For the test, two more skills are on: `code-review` from mattpocock/skills, so two review skills compete, and `documentation-and-adrs` from addyosmani/agent-skills.

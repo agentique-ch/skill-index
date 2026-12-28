@@ -2,6 +2,7 @@ import fcntl
 import json
 import os
 import pty
+import re
 import select
 import shutil
 import subprocess
@@ -121,7 +122,7 @@ class ProjectCase(TempCase):
         def checked(repo, name):
             files = run("git", "rev-parse", f"HEAD:skills/{name}", cwd=self.remotes / repo, env=self.env).stdout.strip()
             return f"(checked 2026-12-25 by claude some-model: nothing found, files {files}) → repos/{repo}/skills/{name}/SKILL.md"
-        files = {name: (ROOT / name).read_text() for name in ("index.py", "install.sh", ".gitignore", "skill/SKILL.md", "security-check.md", "hooks/pre-push")}
+        files = {name: (ROOT / name).read_text() for name in ("index.py", "install.sh", ".gitignore", "skill/SKILL.md", "security-check.md", "describe.md", "hooks/pre-push")}
         self.publish({**files, "README.md": "# The project\n",
                       "authors.default.md": "# Authors I trust\n\n- github.com/good\n- github.com/fine\n", "catalog.default.md": f"""# Skills
 
@@ -147,7 +148,7 @@ commit {words}
             run("git", "clone", "-q", bare, work, env=self.env)
         for name, text in files.items():
             write(work / name, text)
-        for name in ("install.sh", "hooks/pre-push"):
+        for name in ("install.sh", "index.py", "hooks/pre-push"):
             (work / name).chmod(0o755)
         for command in (("add", "-A"), ("commit", "-qm", "project"), ("push", "-q", "origin", "HEAD:main")):
             run("git", *command, cwd=work, env=self.env)
@@ -202,6 +203,25 @@ commit {words}
 
     def index(self, *args, check=True, stdin=subprocess.DEVNULL):
         return run(sys.executable, self.project / "index.py", *args, env=self.env, check=check, stdin=stdin)
+
+    def answering(self, *command, on=(), off=(), agent="claude", yes=True, approve=(), interrupt="", project=None):
+        """The command line that runs a command with these answers, see answers.py."""
+        given = {"on": list(on), "off": list(off), "agent": agent, "yes": yes, "approve": list(approve), "interrupt": interrupt}
+        return [sys.executable, ROOT / "tests/answers.py", str(project or self.project), json.dumps(given), *command]
+
+    def tick(self, *on, check=True, **answers):
+        """Turn skills on, and others off, in the checklist."""
+        return run(*self.answering(on=on, **answers), env=self.env, check=check)
+
+    def upgrade(self, *repo, check=True, **answers):
+        return run(*self.answering("upgrade", *repo, **answers), env=self.env, check=check)
+
+    def describe(self, name, text, needs=""):
+        """Write a skill's catalog line by hand."""
+        line = self.line(name)
+        rest = re.search(r"(?: \(checked .*?\))? → .*", line)[0]
+        new = f"{line[:line.index(': ')]}: {text}{needs and f' (needs {needs})'}{rest}"
+        write(self.personal / "catalog.md", self.catalog().replace(line, new))
 
     def remove_agents(self, *agents):
         """Hide the fake agents, and real ones if this computer has them."""

@@ -27,7 +27,7 @@ class Add(ProjectCase):
                     self.person("add", "new/things", types="")):
             self.assertEqual(out.returncode, 1)
             self.assertIn("Are you sure you want to add new/things?", out.stdout + out.stderr)
-            self.assertIn("Nothing was downloaded", out.stderr)
+            self.assertRegex(out.stderr, "Nothing was (downloaded|changed)")
             self.assertFalse((self.personal / "repos/.removed").exists())
             self.assertNotIn("github.com/new", self.authors())
             self.assert_nothing_added()
@@ -35,7 +35,7 @@ class Add(ProjectCase):
     def test_a_yes_adds_the_repo_and_remembers_the_author(self):
         self.remote("new/more", {"paint": "Paint it."})
         self.remote("other/things", {"sing": "Sing."})
-        self.index("add", "new/things", "--trust")
+        self.assertEqual(self.person("add", "new/things", types="y").returncode, 0)
         self.assertEqual(self.authors().count("- github.com/new\n"), 1)
         self.assertEqual(self.git("log", "-1", "--format=%s"), "add: new/things")
         self.assertEqual(self.git("status", "--porcelain"), "")
@@ -54,7 +54,7 @@ class Add(ProjectCase):
     def test_a_yes_is_not_kept_when_adding_fails(self):
         before = self.authors()
         self.remote("empty/things", {}, {"README.md": "hi"})
-        self.assertIn("no skills", self.index("add", "empty/things", "--trust", check=False).stderr)
+        self.assertIn("no skills", self.person("add", "empty/things", types="y").stderr)
         self.assertEqual(self.authors(), before)
 
     def test_a_lookalike_line_does_not_count(self):

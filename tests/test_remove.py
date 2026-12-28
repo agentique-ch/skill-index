@@ -6,7 +6,7 @@ from helpers import ProjectCase, write
 class Remove(ProjectCase):
     def test_repo_and_section_go_and_notes_stay(self):
         self.installed()
-        self.index("note", "tidy", "never touch tests")
+        self.index("tell", "tidy", "never touch tests")
         self.assertIn("Removed good/tools", self.index("remove", "good/tools").stdout)
         self.assertFalse((self.personal / "repos/good").exists())
         self.assertNotIn("good/tools", self.catalog())
@@ -31,13 +31,13 @@ class Remove(ProjectCase):
         self.assertEqual(self.index("remove", "good/tools", check=False).returncode, 1)
         repair()
         self.assertEqual(edit.read_text(), "my edit")
-        self.assertIn("were changed", self.index("on", "ask", check=False).stderr)
+        self.assertIn("were changed", self.tick("ask", check=False).stderr)
 
     def test_a_skill_that_still_needs_it_is_named(self):
         self.installed()
         self.add("new/pack", {"draw": "Fine."})
-        self.index("describe", "draw", "draw. [draw]", "--needs", "ask")
-        self.index("on", "draw", "--agent", "claude")
+        self.describe("draw", "draw. [draw]", "ask")
+        self.tick("draw")
         self.assertIn("! draw is on and needs ask.", self.index("remove", "good/tools").stdout)
 
     def test_unknown_repo(self):

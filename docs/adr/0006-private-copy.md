@@ -1,6 +1,6 @@
 # 6. One private copy
 
-Accepted, 2026-12-25. Replaces [3. A nested personal repo](0003-nested-personal-repo.md) and the submodules in [2. Keep whole repos](0002-whole-repos.md).
+Superseded by [9. Your data lives outside the project](0009-data-outside-the-project.md), 2026-12-28. It replaced [3. A nested personal repo](0003-nested-personal-repo.md) and the submodules in [2. Keep whole repos](0002-whole-repos.md).
 
 **Decision:** your choices are ordinary tracked files in `personal/`, in the same Git repo as the project. The backup is a private copy of the whole project, with the public one as `upstream`. Skill repos are plain clones that Git ignores, and the catalog is the only record of their commits.
 

@@ -5,7 +5,7 @@ import subprocess
 import time
 import unittest
 
-from helpers import ProjectCase, run, skill, write
+from helpers import PUBLIC, ProjectCase, run, skill, write
 
 import index
 

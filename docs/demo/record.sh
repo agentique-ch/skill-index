@@ -14,10 +14,6 @@ mkdir "$DEMO/app"
 printf '%s\n' 'def find_duplicates(items):' '    found = []' '    for i, a in enumerate(items):' \
   '        for b in items[i + 1:]:' '            if a == b and a not in found:' '                found.append(a)' \
   '    return found' > "$DEMO/app/app.py"
-# the video ends on `git diff`, so the file starts committed
-git -C "$DEMO/app" init -q
-git -C "$DEMO/app" add app.py
-git -C "$DEMO/app" -c user.name=demo -c user.email=demo@example.invalid commit -qm before
 
 # the installer and the demo can change these, so they are copied now and put back
 files=".claude/CLAUDE.md .claude/settings.json .pi/agent/AGENTS.md .freehand/AGENTS.md .config/opencode/AGENTS.md"

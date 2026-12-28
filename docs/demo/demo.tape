@@ -13,10 +13,20 @@ Enter
 Show
 
 # install: the questions and their long paths are answered off screen
-Type "git clone https://github.com/agentique-ch/skill-index.git && ./skill-index/install.sh"
-Sleep 1s
+Type@1ms "git "
+Sleep 120ms
+Type@1ms "clone "
+Sleep 120ms
+Type@1ms "https://github.com/agentique-ch/skill-index.git "
+Sleep 120ms
+Type@1ms "&& "
+Sleep 120ms
+Type@1ms "./skill-index/install.sh"
+Sleep 120ms
+Sleep 500ms
 Enter
-Sleep 2s
+Wait+Screen /Fetching addyosmani/
+Sleep 1500ms
 Hide
 Wait+Screen /Link the skill[\s\S]*y\/N/
 Type "y"
@@ -65,7 +75,7 @@ Sleep 2s
 Hide
 Type "clear && cd app"
 Enter
-Type `claude --permission-mode auto --settings '{"enabledPlugins":{"ponytail@ponytail":false},"statusLine":{"type":"command","command":"true"}}'`
+Type "claude --model sonnet --effort low --permission-mode auto"
 Enter
 Hide
 Wait+Screen /trust this folder/
@@ -83,20 +93,9 @@ Hide
 Wait+Screen /Using [a-z-]+/
 Show
 Sleep 3s
-# shortcut: a fixed wait, as Claude Code shows nothing reliable when a reply ends; raise it if the diff comes out empty
+# shortcut: a fixed wait, as Claude Code shows nothing reliable when a reply ends; raise it if the reply is cut off
 Hide
-Sleep 90s
-Ctrl+C
-Ctrl+C
-Sleep 2s
-Type "clear"
-Enter
+Sleep 40s
+# end on the reply
 Show
-
-# end on the result
-Type "git diff"
-Enter
-Sleep 5s
-Type "clear && echo github.com/agentique-ch/skill-index"
-Enter
-Sleep 3s
+Sleep 10s

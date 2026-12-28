@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the prompts in prompts.md against one agent and count how many pass.
 
-    python3 tests/run_prompts.py claude              fresh install in a temporary home folder
+    python3 tests/run_prompts.py claude              fresh install in a temporary folder, with your own Claude sign-in
     python3 tests/run_prompts.py opencode --installed   your own home folder, where the agent is signed in
 """
 import argparse
@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 import index  # noqa: E402
 
 EXTRA_ON = ("code-review", "documentation-and-adrs")
+BUILT_IN = {"simplify"}  # part of Claude Code, so not in the catalog
 PASS_MARK = 12
 # Only the claude command was tried. Check the others against your version's --help.
 AGENTS = {
@@ -136,8 +137,10 @@ def main():
             shutil.copytree(ROOT, project, ignore=shutil.ignore_patterns("personal", ".git", "__pycache__"))
             git(project, ["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", "Project"])
             (tmp / "home").mkdir()
-            env["HOME"] = str(tmp / "home")
-            subprocess.run([project / "install.sh", "--yes"], env=env, check=True, stdout=subprocess.DEVNULL)
+            home = {**env, "HOME": str(tmp / "home")}
+            subprocess.run([project / "install.sh", "--yes"], env=home, check=True, stdout=subprocess.DEVNULL)
+            if args.agent != "claude":
+                env = home
             catalog = project / "personal/catalog.md"
             catalog.write_text(re.sub(rf"(?m)^- \[ \] ({'|'.join(EXTRA_ON)}): ", r"- [x] \1: ", catalog.read_text()))
         _, sections = index.parse((project / "personal/catalog.md").read_text())
@@ -154,6 +157,13 @@ def main():
             work.mkdir()
             make_workspace(work)
             command = [part.format(prompt=prompt) for part in AGENTS[args.agent]]
+            if args.agent == "claude" and not args.installed:
+                # Claude is only signed in in the real home folder. Load the test copy from the workspace, not the user's skills.
+                (work / ".claude/skills").mkdir(parents=True)
+                (work / ".claude/skills/skill-index").symlink_to(project / "skill")
+                with open(work / ".git/info/exclude", "a") as exclude:
+                    exclude.write(".claude\n")
+                command += ["--setting-sources", "project", "--add-dir", str(project)]
             try:
                 output = subprocess.run(command, cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True,
                                         text=True, timeout=300).stdout

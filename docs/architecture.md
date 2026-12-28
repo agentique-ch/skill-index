@@ -13,7 +13,8 @@ agent → ~/.claude/skills/skill-index (link) → skill/SKILL.md
 
 | Part | Job |
 |---|---|
-| `skill/SKILL.md` | Tells the agent how to find, load and manage skills |
+| `skill/SKILL.md` | Tells the agent how to find and load skills. Read on every task, so keep it short |
+| `skill/manage.md` | Tells the agent how to manage skills. Read only when the user asks for that |
 | `index.py` | Makes every change in `personal/`, commits it, and pushes if there is a private copy. Needs no extra Python packages |
 | `security-check.md` | What the checking agent is told to look for in a skill |
 | `install.sh` | Checks for Git and Python 3, then runs `index.py install`, which ends with the checklist of `index.py choose` |

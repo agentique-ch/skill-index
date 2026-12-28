@@ -25,7 +25,8 @@ class SearchSkill(ProjectCase):
         self.assertEqual([line.split(":")[0] for line in lines(named)], ["- [ ] plan"])
 
     def test_no_fixed_paths(self):
-        self.assertNotRegex(SKILL, r"(~|/home|/Users)/")
+        for file in (ROOT / "skill").glob("*.md"):
+            self.assertNotRegex(file.read_text(), r"(~|/home|/Users)/", file.name)
 
 
 class Prompts(unittest.TestCase):
@@ -35,7 +36,7 @@ class Prompts(unittest.TestCase):
         _, sections = index.parse((ROOT / "catalog.default.md").read_text())
         names = {s.name: s.on for section in sections for s in section.skills}
         for _, _, kind, skills in prompts:
-            for name in skills:
+            for name in set(skills) - run_prompts.BUILT_IN:
                 self.assertIn(name, names)
                 self.assertFalse(kind == "use" and not names[name] and name not in run_prompts.EXTRA_ON, name)
                 self.assertFalse(kind == "off" and (names[name] or name in run_prompts.EXTRA_ON), name)

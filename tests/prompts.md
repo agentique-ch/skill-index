@@ -9,10 +9,12 @@ Run with `python3 tests/run_prompts.py claude`. The runner reads this table. An 
 
 For the test, two more skills are on: `code-review` from mattpocock/skills, so two review skills compete, and `documentation-and-adrs` from addyosmani/agent-skills.
 
+`simplify` in prompt 2 is built into Claude Code and does the same job as `code-simplification`. Other agents don't have it, so there prompt 2 fails when the agent rightly uses `code-simplification`.
+
 | # | Prompt | Expected |
 |---|---|---|
 | 1 | I want to move our whole app from REST to GraphQL next month. Poke holes in that plan with me before I commit to it. | use grill-me |
-| 2 | An AI wrote most of src/cart.ts and left clutter behind: pointless comments, needless try/catch blocks. Tidy it up without changing what it does. | use code-simplification |
+| 2 | An AI wrote most of src/cart.ts and left clutter behind: pointless comments, needless try/catch blocks. Tidy it up without changing what it does. | ask code-simplification, simplify |
 | 3 | The text in docs/launch.md sounds like a robot wrote it. Make it sound like a person. | use humanizer |
 | 4 | docs/spec.md is agreed. Turn it into a list of small tasks in the right order. | use planning-and-task-breakdown |
 | 5 | We decided to store wishlists in Postgres, not in Redis. Write that decision and the reasons down in the repo, so nobody asks again. | use documentation-and-adrs |

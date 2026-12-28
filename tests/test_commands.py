@@ -65,13 +65,13 @@ class Install(World):
         self.assertIn("yourself", self.cli("install", "--yes").stdout)
         self.assertEqual((self.home / ".claude/settings.json").read_text(), "{ // comment\n}")
 
-    def test_an_older_wording_is_replaced(self):
-        old, file = f"{index.START} An older wording.", self.home / ".claude/CLAUDE.md"
+    def test_another_wording_is_updated(self):
+        old, file = f"{index.START} Another wording.", self.home / ".claude/CLAUDE.md"
         for text, new in ((f"{old}\n", f"{index.PARAGRAPH}\n"),
                           (f"Mine.\n\n{old}\n\n## More\n\nMine too.\n", f"Mine.\n\n{index.PARAGRAPH}\n\n## More\n\nMine too.\n"),
                           (f"Mine.\n\n{old}\n\n{index.PARAGRAPH}\n", f"Mine.\n\n{index.PARAGRAPH}\n")):  # added twice before
             write(file, text)
-            self.assertIn(f"{file} (replaces the older one)", self.cli("install", "--yes").stdout)
+            self.assertIn(f"{file} (updates the paragraph)", self.cli("install", "--yes").stdout)
             self.assertEqual(file.read_text(), new)
 
     def test_choices_that_were_deleted_come_back(self):

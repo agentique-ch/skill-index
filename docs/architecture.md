@@ -47,8 +47,7 @@ agent → ~/.claude/skills/skill-index (link) → skill/SKILL.md
 - Words used here are in the [glossary](glossary.md). Reasons are in the decision records:
   [markdown only](adr/0001-markdown-only.md),
   [whole repos](adr/0002-whole-repos.md),
-  [nested personal repo](adr/0003-nested-personal-repo.md), replaced by [one private copy](adr/0006-private-copy.md),
-  [when we scan](adr/0004-when-we-scan.md), replaced by [an agent checks a skill](adr/0007-agent-check.md),
+  [an agent checks a skill](adr/0007-agent-check.md),
   [one section per repo](adr/0005-one-section-per-repo.md),
   [one command manages skills](adr/0008-one-command.md),
   [your data lives outside the project](adr/0009-data-outside-the-project.md),

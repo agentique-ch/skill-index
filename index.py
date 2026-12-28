@@ -26,7 +26,6 @@ DATA = Path.home() / ".skill-index"  # yours, a Git repo of its own, so none of 
 CATALOG = DATA / "catalog.md"
 CHECKS = DATA / "checks.json"
 REPOS = DATA / "repos"
-PUBLIC = "https://github.com/agentique-ch/skill-index"
 SKILL_FOLDERS = (".claude/skills", ".agents/skills", ".freehand/skills")
 COPY = "skill-index-data"
 UPGRADED = "SKILL_INDEX_UPGRADED"  # tells the new version that it was just started by the old one
@@ -835,7 +834,7 @@ def cmd_backup(args):
 
 # --- install -----------------------------------------------------------------
 
-START = "Skills: most are not loaded."  # never change this: install finds an older wording of the paragraph by it
+START = "Skills: most are not loaded."  # never change this: install finds the paragraph by it
 PARAGRAPH = (f"{START} Before a multi-step workflow, such as a review or a plan, always use skill-index "
              "first, even when another loaded skill fits: the user chooses between them. If nothing fits, carry on.")
 
@@ -895,7 +894,7 @@ def add_paragraph(yes):
     for file in files:
         found = [line for line in file.read_text().splitlines() if line.startswith(START)] if file.exists() else []
         if found != [PARAGRAPH]:
-            todo[file] = f"{file}{' (replaces the older one)' if found else '' if file.exists() else ' (new)'}"
+            todo[file] = f"{file}{' (updates the paragraph)' if found else '' if file.exists() else ' (new)'}"
     if offer(f"Tell your agents when to use it, by adding this paragraph to these files?\n\n{PARAGRAPH}\n", todo.values(), yes):
         for file in todo:
             file.parent.mkdir(parents=True, exist_ok=True)
@@ -1471,11 +1470,6 @@ Everything else is answered by the user in their own terminal. Give them the com
 
 
 def main(argv=None):
-    if (ROOT / "personal/catalog.md").exists():
-        print(f"This folder is from an older version, and your skills and rules are still in {ROOT / 'personal'}. They now go "
-              f"in {DATA}, and are not copied for you. Install the new version in a new folder, then choose your skills again:\n"
-              f"  git clone {PUBLIC} '{ROOT}-new' && '{ROOT}-new/install.sh'", file=sys.stderr)
-        return 1
     parser = argparse.ArgumentParser(prog="skill-index", epilog=MORE.replace("%", "%%"),
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", metavar="command", help=argparse.SUPPRESS)

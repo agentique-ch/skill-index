@@ -13,15 +13,6 @@ ADDRESS = f"https://github.com/{COPY}"
 
 
 class Failures(World):
-    def test_an_older_version_stops_and_explains(self):
-        write(self.project / "personal/catalog.md", "# Mine\n")
-        shutil.rmtree(self.data)
-        for command in ((), ("upgrade",), ("install", "--yes"), ("tell", "tidy", "x")):
-            out = self.person(*command)
-            self.assertEqual(out.returncode, 1)
-            self.assertIn(f"your skills and rules are still in {self.project}/personal", out.stderr)
-        self.assertFalse(self.data.exists())
-
     def test_another_folder_in_its_place_is_left_alone(self):
         shutil.rmtree(self.data)
         write(self.data / "mine.txt", "x")

@@ -24,7 +24,7 @@ Judge what the text would make an agent do, not which words it contains. When yo
 
 ## Not checked
 
-List every file the skill tells the agent to read or run that is not below, such as `../shared/rules.md`, a script elsewhere in the repo, or another skill it needs. Give the path or name as written. Leave out files the skill creates, and the user's own project files.
+List every file the skill tells the agent to read or run that is not below, such as `../shared/rules.md` or a script elsewhere in the repo. Give the path as written. Leave out files the skill creates, the user's own project files, and other skills it names or calls: each one is checked when it is turned on.
 
 ## Reply
 

@@ -317,11 +317,11 @@ commit {words}
         return run("git", *args, cwd=self.data, env=self.env).stdout.strip()
 
     def snapshot(self):
-        """Every file and link outside Git's own folders and the repos that were set aside."""
+        """Every file and link outside Git's own folders."""
         found = {}
         for base in (self.home, self.project):
             for path in sorted(base.rglob("*")):
-                if {".git", ".removed", "__pycache__"} & set(path.parts):
+                if {".git", "__pycache__"} & set(path.parts):
                     continue
                 if path.is_symlink() or path.is_file():
                     found[str(path)] = os.readlink(path) if path.is_symlink() else path.read_bytes()

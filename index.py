@@ -27,7 +27,6 @@ CATALOG = DATA / "catalog.md"
 CHECKS = DATA / "checks.json"
 REPOS = DATA / "repos"
 SKILL_FOLDERS = (".claude/skills", ".agents/skills", ".freehand/skills")
-REMOVED = REPOS / ".removed"
 PUBLIC = "https://github.com/agentique-ch/skill-index"
 COPY = "my-skills-data"
 UPGRADED = "SKILL_INDEX_UPGRADED"  # tells the new version that it was just started by the old one
@@ -597,21 +596,10 @@ def move_over(old, new):
 
 def check_data():
     """Stop if Git is not in a state where a change can be committed."""
-    state = DATA / ".git"
-    for name in ("index.lock", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"):
-        if (state / name).exists():
-            raise Stop(f"Git is in the middle of something in {DATA} (.git/{name}), so nothing was changed. "
-                       "`git status` there says what.")
-    if not (state / "MERGE_HEAD").exists():
-        return
-    here = f"git -C '{DATA}'"
-    files = git("diff", "--name-only", "--diff-filter=U").splitlines()
-    todo = ("In these files, keep what you want from both sides, with one line per skill, and delete the lines that "
-            "start with <<<<<<<, ======= and >>>>>>>:\n  " + "\n  ".join(files) + "\nIf you are an agent, ask the user "
-            f"which on or off to keep.\nThen run:\n  {here} add {shlex.join(files)}\n") if files else "Run:\n"
-    raise Stop(f"Two versions are only half combined, so nothing was changed. {todo}"
-               f"  {here} commit --no-edit\n  '{ROOT / 'install.sh'}'\n"
-               f"To go back to how this computer was: {here} merge --abort")
+    for name in ("index.lock", "MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"):
+        if (DATA / ".git" / name).exists():
+            raise Stop(f"Git is in the middle of something in {DATA} (.git/{name}), so nothing was changed. To see what to do, "
+                       f"run:\n  git -C '{DATA}' status")
 
 
 def load():
@@ -707,10 +695,10 @@ def on_disk(path):
     return git("rev-parse", "-q", "--verify", "HEAD", cwd=path, check=False) if path.is_dir() else ""
 
 
-def changed_files(path):
+def changed_files(path, ignored=False):
     """Files in a clone that differ from its commit, without junk left by Finder or Python."""
-    lines = git("status", "--porcelain", cwd=path).splitlines()
-    return [line for line in lines if not (line.startswith("?? ") and JUNK & set(line[3:].strip('"').split("/")))]
+    lines = git("status", "--porcelain", *(["--ignored"] if ignored else []), cwd=path).splitlines()
+    return [line for line in lines if not (line.startswith(("?? ", "!! ")) and JUNK & set(line[3:].strip('"').split("/")))]
 
 
 def fetch(repo, path, version="HEAD"):
@@ -721,28 +709,28 @@ def fetch(repo, path, version="HEAD"):
     return sha
 
 
+def stop_if_edited(path, deleting=False):
+    """A clone with something of the user's in it is never changed or deleted."""
+    if not on_disk(path):
+        raise Stop(f"{path} is not a clone that Git can read, so it was left alone. Move it away first.")
+    mine = changed_files(path, deleting) + git("log", "--format=commit %h %s", "--all", "HEAD", "--not", "--glob=refs/skill-index",
+                                               cwd=path).splitlines()
+    if mine:
+        raise Stop(f"{path} has changes of yours, so it was left alone. Move them away first:\n  " + "\n  ".join(mine[:10]))
+
+
 def place(repo, sha=""):
     """Put a repo on disk at one commit, or at its newest. It is never in place at another one. Returns the commit."""
     path, new = REPOS / repo, REPOS / ".new"
-    here = on_disk(path)
-    if here and here == sha:
+    if sha and path.exists() and on_disk(path) == sha:
         return sha
-    if path.exists() and not here:
-        set_aside(path)
-    if sha and not path.exists() and on_disk(REMOVED / repo) == sha:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        (REMOVED / repo).rename(path)  # as it was, with any edits made by hand
-        return sha
-    work = path if here else REMOVED / repo if on_disk(REMOVED / repo) else new
+    work = path if path.exists() else new
     try:
-        if work == new:
+        if work == path:
+            stop_if_edited(path)
+        else:
             shutil.rmtree(new, ignore_errors=True)
             git("init", "-q", str(new))
-        elif changed_files(work):
-            raise Stop(f"{work} has changes of yours, so its version can't be changed. Move them away first.")
-        elif not git("for-each-ref", "--contains", "HEAD", cwd=work):
-            print(f"! {repo} was at a version of yours. It is kept there as the branch yours-{on_disk(work)[:12]}")
-            git("branch", "-f", f"yours-{on_disk(work)[:12]}", cwd=work)
         if not sha or not git("rev-parse", "-q", "--verify", f"{sha}^{{commit}}", cwd=work, check=False):
             print(f"Fetching {repo}")
             try:
@@ -750,29 +738,24 @@ def place(repo, sha=""):
             except Stop as problem:
                 raise Stop(f"{repo} could not be downloaded. {problem}") from problem
         git("checkout", "-q", "--detach", sha, cwd=work)
-        if work != path:
+        if work == new:
             path.parent.mkdir(parents=True, exist_ok=True)
-            work.rename(path)
+            new.rename(path)
     finally:
         shutil.rmtree(new, ignore_errors=True)
     return sha
 
 
-def set_aside(path):
-    """Take a repo away, but keep its files, so a failed command can put it back and edits made by hand are never lost."""
-    old = REMOVED / path.relative_to(REPOS)
-    while old.exists():
-        old = old.with_name(f"{old.name}-old")
-    old.parent.mkdir(parents=True, exist_ok=True)
-    path.rename(old)
-    if on_disk(old) and changed_files(old):
-        print(f"! You changed files in {path}. They are kept in {old}")
+def delete(path):
+    """Delete a clone that has nothing of the user's in it, and its author's folder if that is empty now."""
+    stop_if_edited(path, deleting=True)
+    shutil.rmtree(path)
     if not {f.name for f in path.parent.iterdir()} - JUNK:
         shutil.rmtree(path.parent)
 
 
 def match_repos(sections):
-    """Make the repos on disk match the catalog. Returns those that can't be downloaded."""
+    """Make the repos on disk match the catalog. Returns those that are not there at the right version."""
     missing = []
     for section in sections:
         path = REPOS / section.repo
@@ -781,12 +764,15 @@ def match_repos(sections):
         except Stop as problem:
             missing.append(section.repo)
             print(f"! {problem}")
-            if path.exists() and not changed_files(path):
-                set_aside(path)  # it is not the version in the catalog
+            with contextlib.suppress(Stop):
+                delete(path)  # it is not the version in the catalog
     listed = {str(REPOS / s.repo).lower() for s in sections}
     for path in list(REPOS.glob("[!.]*/*")):
         if path.is_dir() and str(path).lower() not in listed:
-            set_aside(path)
+            try:
+                delete(path)
+            except Stop as problem:
+                print(f"! {problem}")
     return missing
 
 
@@ -838,7 +824,7 @@ def push():
                        f"move {DATA} away and run:\n  '{ROOT / 'install.sh'}' {origin}") from problem
         raise Stop(f"your private copy has changes from another computer. To combine them, run:\n"
                    f"  git -C '{DATA}' pull --no-rebase origin main\n  '{ROOT / 'install.sh'}'\n"
-                   f"  {SCRIPT} backup\nIf Git reports a conflict, run the last one to see what to do.") from problem
+                   f"  {SCRIPT} backup") from problem
 
 
 def start_backup(yes):
@@ -1012,7 +998,7 @@ def cmd_install(args):
             print(f"! {safe(str(problem), chr(10) + chr(9))}\nTo choose again, run: {SCRIPT} pick")
     print(f"\nReady. Start a new agent session to use your skills. To change them, run: {SCRIPT} pick")
     if missing:
-        raise Stop(f"\nCould not download {', '.join(missing)}, so those skills can't be used yet. Run install.sh again "
+        raise Stop(f"\nCould not get the right version of {', '.join(missing)}. The reason is above. Run install.sh again "
                    f"later. If a repo is gone for good, run: {SCRIPT} remove OWNER/NAME")
 
 
@@ -1115,13 +1101,13 @@ def cmd_add(args):
     if any(s.repo.lower() == repo.lower() for s in sections):
         raise Stop(f"{repo} is already added. To get its newest version, use `upgrade`.")
     section = Section(repo)
+    sha = place(repo)
     try:
-        read_version(section, place(repo), REPOS / repo)
+        read_version(section, sha, REPOS / repo)
         if not section.skills:
             raise Stop(f"{repo} has no skills.")
     except BaseException:
-        if (REPOS / repo).exists():
-            set_aside(REPOS / repo)
+        delete(REPOS / repo)
         raise
     save(head, [*sections, section])
     commit(f"add: {repo}")
@@ -1137,12 +1123,15 @@ def cmd_add(args):
 def cmd_remove(args):
     head, sections = load()
     section = find_section(sections, repo_name(args.repo))
+    path = REPOS / section.repo
+    if path.exists():
+        stop_if_edited(path, deleting=True)
     sections.remove(section)
     warn_needed(sections, section.skills)
     save(head, sections)
-    if (REPOS / section.repo).exists():
-        set_aside(REPOS / section.repo)
     commit(f"remove: {section.repo}")
+    if path.exists():
+        delete(path)
     print(f"Removed {section.repo}. Your rules for its skills are kept.")
 
 
@@ -1241,6 +1230,7 @@ def cmd_upgrade(args):
     for section in [find_section(sections, repo_name(args.repo))] if args.repo else list(sections):
         try:
             place(section.repo, section.commit)
+            stop_if_edited(REPOS / section.repo)
             sha = fetch(section.repo, REPOS / section.repo)
             if sha == section.commit:
                 print(f"{section.repo} is up to date.")

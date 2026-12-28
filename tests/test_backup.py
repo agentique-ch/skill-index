@@ -291,7 +291,7 @@ class Backup(ProjectCase):
         (self.remotes / "fine").rename(self.tmp / "gone")
         self.new_computer()
         out = self.restored
-        self.assertIn("Could not download fine/words", out.stderr)
+        self.assertIn("Could not get the right version of fine/words", out.stderr)
         self.assertTrue((self.home / ".claude/skills/skill-index").exists())
         self.assertIn("could not be downloaded", self.tick("prose", check=False).stderr)
         self.tick("ask")

@@ -66,9 +66,11 @@ class TwoRepos(ProjectCase):
         self.installed()
         head = self.git("rev-parse", "HEAD")
         shutil.rmtree(self.data / "repos/good/tools/.git")
-        self.install()
+        self.assertIn("not a clone that Git can read", self.install(check=False).stdout)
         self.assertEqual(self.git("rev-parse", "HEAD"), head)
-        self.assertTrue((self.data / "repos/good/tools/.git").exists())
+        self.assertTrue((self.data / "repos/good/tools/skills").exists())
+        shutil.rmtree(self.data / "repos/good/tools")
+        self.install()
         self.tick("ask")
 
     def test_deleted_choices_come_back(self):
@@ -139,25 +141,37 @@ class TwoRepos(ProjectCase):
     def test_edits_in_a_clone_are_never_lost(self):
         self.installed()
         path = self.data / "repos/good/tools"
-        write(path / "skills/tidy/mine.md", "my edit")
-        new = self.remote("good/tools", {"tidy": "Second version."})
-        self.assertIn("changes of yours", self.upgrade("good/tools", check=False).stderr)
-        self.assertEqual((path / "skills/tidy/mine.md").read_text(), "my edit")
-        self.assertNotIn(new, self.catalog())
-        out = self.index("remove", "good/tools").stdout
-        self.assertIn("You changed files", out)
-        kept = self.data / "repos/.removed/good/tools/skills/tidy/mine.md"
-        self.assertEqual(kept.read_text(), "my edit")
-        self.assertFalse(path.exists())
+        new = self.remote("good/tools", {"tidy": "Second version."}, {".gitignore": "*.log\n"})
+        self.upgrade("good/tools")
+        self.remote("good/tools", {"tidy": "Third version."})
+        for name, commands in (("skills/tidy/mine.md", [["remove"], ["upgrade"]]), ("ignored.log", [["remove"]])):
+            edit = write(path / name, "my edit")
+            for command in commands:
+                out = (self.upgrade if command == ["upgrade"] else lambda *a, **k: self.index("remove", *a, **k))("good/tools", check=False)
+                self.assertIn("changes of yours", out.stderr)
+                self.assertIn(name, out.stderr)
+                self.assertEqual(edit.read_text(), "my edit")
+                self.assertIn(f"commit {new}", self.catalog())
+            edit.unlink()
+        self.index("remove", "good/tools")
+        self.assertFalse(path.parent.exists())
 
-    def test_a_commit_in_a_clone_is_kept_as_a_branch(self):
+    def test_a_commit_in_a_clone_is_never_lost(self):
         self.installed()
         path = self.data / "repos/good/tools"
         skill(path / "skills/tidy", "tidy", "My own version.")
         run("git", "commit", "-qam", "mine", cwd=path, env=self.env)
-        self.assertIn("a version of yours", self.install().stdout)
-        self.assertIn("Tidy up.", (path / "skills/tidy/SKILL.md").read_text())
-        self.assertIn("My own version.", run("git", "log", "--branches", "-p", cwd=path, env=self.env).stdout)
+        for out in (self.install(check=False), self.index("remove", "good/tools", check=False)):
+            self.assertRegex(out.stdout + out.stderr, r"changes of yours.*\n  commit [0-9a-f]+ mine")
+            self.assertIn("My own version.", (path / "skills/tidy/SKILL.md").read_text())
+
+    def test_an_edited_clone_that_is_not_in_the_catalog_is_kept(self):
+        self.installed()
+        edit = write(self.data / "repos/fine/words/mine.md", "my edit")
+        text = self.catalog()
+        write(self.data / "catalog.md", text[:text.index("## fine/words")])
+        self.assertIn("changes of yours", self.install().stdout)
+        self.assertEqual(edit.read_text(), "my edit")
 
 
 class OldCopy(ProjectCase):

@@ -38,6 +38,7 @@ class Failures(ProjectCase):
         repo = self.tidy().parents[2]
         run("git", "fetch", "-q", self.remotes / "good/tools", "HEAD", cwd=repo, env=self.env)
         run("git", "checkout", "-q", "FETCH_HEAD", cwd=repo, env=self.env)
+        run("git", "update-ref", "refs/skill-index/newer", "HEAD", cwd=repo, env=self.env)  # as if index.py fetched it
         self.install()
         self.assertIn("Tidy up.", self.tidy().read_text())
 
@@ -47,13 +48,14 @@ class Failures(ProjectCase):
         repo = self.tidy().parents[2]
         run("git", "fetch", "-q", self.remotes / "good/tools", "HEAD", cwd=repo, env=self.env)
         run("git", "checkout", "-q", "FETCH_HEAD", cwd=repo, env=self.env)
+        run("git", "update-ref", "refs/skill-index/newer", "HEAD", cwd=repo, env=self.env)  # as if index.py fetched it
         self.break_git(self.OLD_COMMITS)
         self.assertEqual(self.install(check=False).returncode, 1)
         self.assertFalse(self.tidy().exists())
 
     def test_a_repo_that_was_missing_can_be_used_later(self):
         (self.remotes / "fine").rename(self.tmp / "gone")
-        self.assertIn("Could not download fine/words", self.install(check=False).stderr)
+        self.assertIn("Could not get the right version of fine/words", self.install(check=False).stderr)
         self.assertTrue(self.tidy().exists())
         self.assertIn("could not be downloaded", self.tick("prose", check=False).stderr)
         (self.tmp / "gone").rename(self.remotes / "fine")
@@ -278,43 +280,29 @@ class Failures(ProjectCase):
         command = re.search(r"Every change: (.*)", out)[1]
         self.assertIn("+A harmful line.", run("sh", "-c", command, env=self.env).stdout)
 
-    def test_a_conflict_between_two_computers_can_be_solved(self):
+    def test_a_conflict_between_two_computers_changes_nothing(self):
         self.installed()
         for repo in ("one/pack", "two/pack"):
             self.remote(repo, {repo[:3]: "x"})
         self.private_copy()
         first = self.new_computer()
-        self.install()
         second = self.home
         self.use(first)
         self.index("add", "two/pack")
-        self.tick(off=["tidy"])
         self.use(second)
         self.index("add", "one/pack")
-        self.assertIn("If Git reports a conflict", self.tick("plan").stdout)
-        run("git", "pull", "-q", "--no-rebase", "origin", "main", cwd=self.data, env=self.env, check=False)
+        out = self.tick("plan").stdout
+        command = re.search(r"^  (git .* pull .*)$", out, re.M)[1]
+        self.assertNotEqual(run("sh", "-c", command, env=self.env, check=False).returncode, 0)
+        before = self.catalog()
         for command in ((), ("tell", "tidy", "x"), ("backup",), ("install",)):
-            out = self.index(*command, check=False)
-            self.assertEqual(out.returncode, 1, command)
-            self.assertIn("half combined", out.stderr)
-        self.assertIn("\n  catalog.md\n", out.stderr)
-
-        lines = [x for x in self.catalog().splitlines() if not x.startswith(("<<<<<<<", "=======", ">>>>>>>"))]
-        seen, kept = set(), []
-        for line in lines:  # one line per skill
-            path = line.split("→ ")[-1] if line.startswith("- [") else None
-            if path is None or path not in seen:
-                kept.append(line)
-            seen.add(path)
-        write(self.data / "catalog.md", "\n".join(kept) + "\n")
-        for command in re.findall(r"^  (git .* (?:add|commit) .*|'.*install.sh')$", out.stderr, re.M):
-            run("sh", "-c", command, env=self.env)
-        for repo in ("one/pack", "two/pack"):
-            self.assertEqual(self.catalog().count(f"## {repo}\n"), 1)
-            self.assertTrue((self.data / "repos" / repo / f"skills/{repo[:3]}/SKILL.md").exists(), repo)
-        self.assertTrue(self.is_on("plan"))
-        self.assertEqual(self.git("rev-parse", "HEAD"), self.pushed())
-        self.assertNotIn("last changes", self.index().stdout)
+            self.assertIn(f"git -C '{self.data}' status", self.index(*command, check=False).stderr, command)
+        self.assertEqual(self.catalog(), before)
+        self.git("checkout", "--theirs", "catalog.md")
+        self.git("commit", "-qam", "both")
+        self.install()
+        self.assertTrue((self.data / "repos/two/pack/skills/two/SKILL.md").exists())
+        self.assertFalse((self.data / "repos/one").exists())
 
     def test_git_in_the_middle_of_something_else(self):
         self.installed()

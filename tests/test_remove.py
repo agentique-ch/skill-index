@@ -24,14 +24,13 @@ class Remove(ProjectCase):
         self.assertIn(f"commit {new}", self.catalog())
         self.assertIn("Newer.", (self.data / "repos/good/tools/skills/tidy/SKILL.md").read_text())
 
-    def test_a_failed_remove_brings_back_a_clone_with_edits(self):
+    def test_a_failed_remove_keeps_the_clone(self):
         self.installed()
-        edit = write(self.data / "repos/good/tools/skills/tidy/mine.md", "my edit")
         repair = self.break_git('*" commit -q "*')
         self.assertEqual(self.index("remove", "good/tools", check=False).returncode, 1)
         repair()
-        self.assertEqual(edit.read_text(), "my edit")
-        self.assertIn("were changed", self.tick("ask", check=False).stderr)
+        self.assertIn("good/tools", self.catalog())
+        self.tick("ask")
 
     def test_a_skill_that_still_needs_it_is_named(self):
         self.installed()

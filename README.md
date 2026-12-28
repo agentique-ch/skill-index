@@ -21,7 +21,7 @@
   </tr>
   <tr>
     <td width="50%" valign="top"><b>Security scan</b><br>A headless agent scans each skill you turn on for prompt injection, data theft and destructive commands.</td>
-    <td width="50%" valign="top"><b>Persistent rules</b><br>Your own rules for a skill, in <code>personal/notes/&lt;skill&gt;.md</code>, win over the skill's own instructions.</td>
+    <td width="50%" valign="top"><b>Persistent rules</b><br>Your own rules for a skill, in <code>~/.skill-index/notes/&lt;skill&gt;.md</code>, win over the skill's own instructions.</td>
   </tr>
 </table>
 
@@ -37,6 +37,8 @@ The installer opens a checklist of the [full catalog](catalog.default.md):
   <img src="https://cdn.jsdelivr.net/gh/agentique-ch/skill-index@10f4b460bbeb02d83f304f6a6b00f04b2c59509b/docs/diagrams/checklist.png" width="640" alt="The checklist. Skills: 9 of 105 on, 1 changed. Under addyosmani/agent-skills, 4 of 26 are on. Each line has a tick box, the skill's name and what it does. api-and-interface-design is ticked.">
 </p>
 
+Your choices go in `~/.skill-index/`, apart from the project folder. If you have an older version, which kept them in `personal/`, clone and install this one in a new folder: it copies them, and leaves the old folder as it was.
+
 Needs Git and Python 3.9 or newer. Only Claude Code is tested so far.
 
 ## Usage
@@ -48,7 +50,7 @@ Manage skills with the `skill-index` command in your terminal:
 | Command | Result |
 |---|---|
 | `skill-index pick` | Opens the checklist, to turn skills on and off |
-| `skill-index tell code-simplification keep my comments` | Adds a rule for that skill, in `personal/notes/code-simplification.md` |
+| `skill-index tell code-simplification keep my comments` | Adds a rule for that skill, in `~/.skill-index/notes/code-simplification.md` |
 | `skill-index edit code-simplification` | Opens your rules for that skill in your editor |
 | `skill-index edit` | Lets you choose the skill from a list first |
 | `skill-index add addyosmani/agent-skills` | Adds a repo, then lets you pick its skills |
@@ -74,10 +76,10 @@ Adding a repo means you trust its author, so `add` doesn't ask. Its skills stay 
 
 ## Backup
 
-Stores your catalog and rules in a private GitHub repo.
+Stores your catalog, checks and rules in a private GitHub repo, `my-skills-data`.
 
 1. **Back up.** Run `skill-index backup` once. Every later change is pushed automatically.
-2. **Restore.** On a new computer, clone your private repo instead of this one, and run its `./install.sh`.
+2. **Restore.** On a new computer, clone this repo and install it with the address of yours: `./skill-index/install.sh https://github.com/YOU/my-skills-data`
 
 Needs GitHub's `gh` tool, signed in. Without a backup, they exist only on your computer.
 

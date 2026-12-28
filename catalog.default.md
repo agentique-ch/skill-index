@@ -1,6 +1,6 @@
 # Skills
 
-One line per skill. `[x]` is on. Change it with `index.py`, not by hand.
+One line per skill. `[x]` is on. Change it with `skill-index pick`, not by hand.
 
 ## addyosmani/agent-skills
 commit 702dac3bb2282d8c88c003acb15070e21331cd08

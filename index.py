@@ -829,7 +829,7 @@ def push():
         if not git("rev-parse", "-q", "--verify", "origin/main", check=False):
             raise Stop("that repo is not empty, so nothing was pushed. If it is your backup from another computer, "
                        f"move {DATA} away and run:\n  '{ROOT / 'install.sh'}' {origin}") from problem
-        raise Stop(f"your private copy has changes from another computer. To combine them, run:\n"
+        raise Stop(f"your backup has changes from another computer. To combine them, run:\n"
                    f"  git -C '{DATA}' pull --no-rebase origin main\n  '{ROOT / 'install.sh'}'\n"
                    f"  {SCRIPT} backup") from problem
 
@@ -995,7 +995,7 @@ def cmd_install(args):
         print(f"\nYour choices are only on this computer. To keep a private copy on GitHub, run: {SCRIPT} backup")
     elif not backup_address() and not is_private():
         print(f"\nYour changes are not pushed to {origin}. If it is private, run: {SCRIPT} backup")
-    elif not backup_address() and offer("Push every change to your private copy?", [origin], args.yes):
+    elif not backup_address() and offer("Push every change to your backup?", [origin], args.yes):
         start_backup(False)
     if not args.yes and sys.stdin.isatty() and sys.stdout.isatty():
         try:
@@ -1555,6 +1555,7 @@ its files were checked before."""
 MORE = f"""Changes to these files by hand are saved too, by the next command that changes something:
   {CATALOG}  a skill's line: what it does, when to use it
   {DATA / 'notes'}/  your rules for each skill, which win over the skill
+The checks are in {CHECKS}. Never change those by hand.
 
 Agents: `tell`, `add` and `remove` ask nothing, so you can run them when the user asks.
 `pick` prints all skills when it is not run in a terminal.

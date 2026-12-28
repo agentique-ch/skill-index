@@ -13,7 +13,7 @@ class Add(ProjectCase):
 
     def assert_nothing_added(self):
         self.assertEqual(self.catalog(), self.before)
-        self.assertFalse((self.personal / "repos/new").exists())
+        self.assertFalse((self.data / "repos/new").exists())
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_it_asks_nothing_and_is_one_change(self):

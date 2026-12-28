@@ -15,7 +15,7 @@ class OwnSkills(ProjectCase):
         self.index("tell", "release-notes", "keep it short")
         line = next(line for line in self.catalog().splitlines() if "changelog" in line)
         self.assertTrue(line.startswith("- [x] release-notes: "))
-        file = self.personal / line.split("→ ")[1]
+        file = self.data / line.split("→ ")[1]
         self.assertIn("Write them.", file.read_text())
 
         self.remote("you/my-skills", {"release-notes": "Write them in one page.", "standup": "Sum up."})

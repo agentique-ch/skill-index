@@ -131,19 +131,23 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp).resolve()
         env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SYNC_PLUGINS", "CLAUDE_CODE_SYNC_SKILLS")}
-        project = ROOT
+        project, data = ROOT, Path.home() / ".skill-index"
         if not args.installed:
             project = tmp / "skill-index"
-            shutil.copytree(ROOT, project, ignore=shutil.ignore_patterns("personal", ".git", "__pycache__"))
+            shutil.copytree(ROOT, project, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            data = tmp / "home/.skill-index"
+            # Claude runs in the real home folder, so ~ would lead to the user's own skills.
+            skill = project / "skill/SKILL.md"
+            skill.write_text(skill.read_text().replace("~/.skill-index", str(data)))
             git(project, ["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", "Project"])
             (tmp / "home").mkdir()
             home = {**env, "HOME": str(tmp / "home")}
             subprocess.run([project / "install.sh", "--yes"], env=home, check=True, stdout=subprocess.DEVNULL)
             if args.agent != "claude":
                 env = home
-            catalog = project / "personal/catalog.md"
+            catalog = data / "catalog.md"
             catalog.write_text(re.sub(rf"(?m)^- \[ \] ({'|'.join(EXTRA_ON)}): ", r"- [x] \1: ", catalog.read_text()))
-        _, sections = index.parse((project / "personal/catalog.md").read_text())
+        _, sections = index.parse((data / "catalog.md").read_text())
         skills = [s for section in sections for s in section.skills]
         off = set(EXTRA_ON) - {s.name for s in skills if s.on}
         if off:
@@ -163,7 +167,7 @@ def main():
                 (work / ".claude/skills/skill-index").symlink_to(project / "skill")
                 with open(work / ".git/info/exclude", "a") as exclude:
                     exclude.write(".claude\n")
-                command += ["--setting-sources", "project", "--add-dir", str(project)]
+                command += ["--setting-sources", "project", "--add-dir", str(project), "--add-dir", str(data)]
             try:
                 output = subprocess.run(command, cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True,
                                         text=True, timeout=300).stdout
@@ -173,7 +177,7 @@ def main():
                 Path(args.keep).mkdir(parents=True, exist_ok=True)
                 Path(args.keep, f"{number}.jsonl").write_text(output)
             calls, text = transcript(output)
-            found = any("skill-index" in c or "personal/catalog.md" in c for c in calls)
+            found = any("skill-index" in c for c in calls)
             return row, *judge(kind, expected, found, calls, text, paths, needs)
 
         rows = [r for r in read_prompts() if not args.only or r[0] in args.only]

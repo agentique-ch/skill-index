@@ -18,7 +18,7 @@ class SearchSkill(ProjectCase):
         listing, named = commands[0], next(c for c in commands if "NAME" in c)
 
         def lines(command):
-            command = command.replace("<project>", str(self.project)).replace("NAME", "plan")
+            command = command.replace("~", str(self.home)).replace("NAME", "plan")
             return subprocess.run(command, shell=True, capture_output=True, text=True).stdout.splitlines()
 
         self.assertEqual([line.split(":")[0] for line in lines(listing)], ["- [x] tidy"])
@@ -26,7 +26,7 @@ class SearchSkill(ProjectCase):
 
     def test_no_fixed_paths(self):
         for file in (ROOT / "skill").glob("*.md"):
-            self.assertNotRegex(file.read_text(), r"(~|/home|/Users)/", file.name)
+            self.assertNotRegex(file.read_text(), r"(/home|/Users)/", file.name)
 
 
 class Prompts(unittest.TestCase):

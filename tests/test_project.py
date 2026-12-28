@@ -2,50 +2,34 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import time
 import unittest
 
-from helpers import PUBLIC, ProjectCase, run, skill, write
+from helpers import ProjectCase, run, skill, write
 
 import index
 
 
-class OneRepo(ProjectCase):
-    """Choices and project files share one Git repo. Commands only ever touch personal/."""
+class TwoRepos(ProjectCase):
+    """Your data is in ~/.skill-index, a Git repo of its own. The project only changes with `upgrade`."""
 
-    def test_other_files_are_never_committed_or_lost(self):
+    def project_now(self):
+        return [run("git", *command, cwd=self.project, env=self.env).stdout for command in (
+            ("rev-parse", "HEAD"), ("remote", "-v"), ("status", "--porcelain", "--ignored"), ("diff",), ("diff", "--cached"))]
+
+    def test_no_command_touches_the_project(self):
         self.installed()
-        write(self.project / "README.md", "# Staged\n")
-        write(self.project / "new.txt", "staged\n")
-        self.git("add", "README.md", "new.txt")
-        write(self.project / "README.md", "# Staged\n\nNot staged\n")
-        write(self.project / "draft.txt", "untracked\n")
-        (self.project / "skill/SKILL.md").unlink()
-
-        def others():
-            return (self.git("diff", "--cached"), self.git("diff"), self.git("status", "--porcelain"),
-                    (self.project / "README.md").read_text(), (self.project / "draft.txt").read_text())
-        before, start = others(), self.git("rev-parse", "HEAD")
-        self.assertIn("MM README.md\nA  new.txt\n D skill/SKILL.md\n?? draft.txt", before[2])
-
-        new = self.remote("good/tools", {"tidy": "Second version."})
+        write(self.project / "README.md", "# Mine\n")
+        before = self.project_now()
+        self.remote("good/tools", {"tidy": "Second version."})
         self.remote("new/pack", {"draw": "Fine."})
-        write(self.gh / "signed-in", "")
         self.tick("plan", off=["tidy"])
         self.upgrade("good/tools")
-        self.assertIn(new, self.catalog())
-        self.assertEqual(others(), before)
-        for command in (("tell", "tidy", "x"), ("add", "new/pack"), ("remove", "new/pack"), ("install", "--yes"),
-                        ("backup", "--yes"), ()):
+        for command in (("tell", "tidy", "x"), ("add", "new/pack"), ("remove", "new/pack"), ("install", "--yes")):
             self.index(*command)
-            self.assertEqual(others(), before, command)
-        repair = self.break_git('*" commit -q "*')
-        for command in (("tell", "tidy", "y"), ("remove", "good/tools")):
-            self.assertEqual(self.index(*command, check=False).returncode, 1, command)
-            self.assertEqual(others(), before, command)
-        repair()
-        changed = set(self.git("log", "--format=", "--name-only", f"{start}..HEAD").splitlines())
-        self.assertEqual({name.split("/")[0] for name in changed}, {"personal"})
+        self.private_copy()
+        self.assertEqual(self.project_now(), before)
 
     def test_what_the_user_edits_during_a_failed_command_is_kept(self):
         self.installed()
@@ -53,10 +37,10 @@ class OneRepo(ProjectCase):
         before = self.catalog()
         agent = self.bin / "claude"
         agent.unlink()
-        write(agent, f'#!/bin/sh\nmkdir -p "{self.personal}/notes"; echo "- late edit" >> "{self.personal}/notes/tidy.md"\nexit 1\n').chmod(0o755)
+        write(agent, f'#!/bin/sh\nmkdir -p "{self.data}/notes"; echo "- late edit" >> "{self.data}/notes/tidy.md"\nexit 1\n').chmod(0o755)
         self.break_git('*" -m check: "*')
         self.assertEqual(self.tick("draw", check=False).returncode, 1)
-        self.assertIn("late edit", (self.personal / "notes/tidy.md").read_text())
+        self.assertIn("late edit", (self.data / "notes/tidy.md").read_text())
         self.assertEqual(self.catalog(), before)
 
     def test_only_the_projects_own_git_repo_counts(self):
@@ -77,66 +61,25 @@ class OneRepo(ProjectCase):
         self.tick("prose")
         self.assertEqual(self.git("log", "-1", "--format=%s"), "on: prose")
 
-    def test_a_download_without_git_is_refused(self):
-        shutil.rmtree(self.project / ".git")
-        run("git", "init", "-q", self.tmp, env=self.env)  # an unrelated repo around it
-        for broken in (False, True):
-            if broken:
-                (self.project / ".git").mkdir()
-            out = self.install(check=False)
-            self.assertIn("a Git repo of its own", out.stderr)
-            self.assertFalse(self.personal.exists())
-        self.assertEqual(run("git", "-C", self.tmp, "for-each-ref", env=self.env).stdout, "")
-
     def test_a_broken_clone_never_leads_to_the_project(self):
         self.installed()
         head = self.git("rev-parse", "HEAD")
-        shutil.rmtree(self.personal / "repos/good/tools/.git")
+        shutil.rmtree(self.data / "repos/good/tools/.git")
         self.install()
         self.assertEqual(self.git("rev-parse", "HEAD"), head)
-        self.assertTrue((self.personal / "repos/good/tools/.git").exists())
+        self.assertTrue((self.data / "repos/good/tools/.git").exists())
         self.tick("ask")
-
-    def test_the_old_layout_is_explained(self):
-        run("git", "init", "-q", self.personal, env=self.env)
-        for command in (("install",), (), ("tell", "tidy", "x")):
-            out = self.index(*command, check=False)
-            self.assertEqual(out.returncode, 1)
-            self.assertIn("older version", out.stderr)
 
     def test_deleted_choices_come_back(self):
         self.installed()
         self.tick("prose")
         self.index("tell", "tidy", "x")
-        shutil.rmtree(self.personal)
+        shutil.rmtree(self.data / "notes")
+        (self.data / "catalog.md").unlink()
         self.assertIn("Run ", self.tick("ask", check=False).stderr)
         self.assertIn("they are back", self.install().stdout)
         self.assertTrue(self.is_on("prose"))
-        self.assertTrue((self.personal / "notes/tidy.md").exists())
-
-    # project updates
-
-    def update_project(self, remote):
-        self.publish({"README.md": f"# Newer, from {remote}\n", "catalog.default.md": f"# Skills {remote}\n"})
-        self.git("pull", "-q", "--no-rebase", "--no-edit", remote, "main")
-        self.assertEqual((self.project / "README.md").read_text(), f"# Newer, from {remote}\n")
-
-    def test_a_project_update_keeps_choices(self):
-        self.installed()
-        for remote in ("origin", "upstream"):
-            with self.subTest(remote):
-                if remote == "upstream":
-                    self.private_copy()
-                self.tick("prose")
-                self.index("tell", "tidy", "x")
-                before = self.catalog()
-                self.update_project(remote)
-                self.install()
-                self.assertEqual(self.catalog(), before)
-                self.assertTrue((self.personal / "notes/tidy.md").exists())
-                self.assertIn(remote, (self.project / "README.md").read_text())
-                self.tick(off=["prose"])
-        self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
+        self.assertTrue((self.data / "notes/tidy.md").exists())
 
     def test_two_computers_can_be_combined(self):
         self.installed()
@@ -145,11 +88,11 @@ class OneRepo(ProjectCase):
         self.install()
         self.tick(off=["tidy"])
         self.index("tell", "ask", "from two")
-        run(*self.answering(on=["prose"], project=first), env=self.env)
-        run("git", "pull", "-q", "--no-rebase", "--no-edit", "origin", "main", cwd=first, env=self.env)
-        self.project, self.personal = first, first / "personal"
+        self.use(first)
+        self.tick("prose")
+        self.git("pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
         self.assertEqual((self.is_on("tidy"), self.is_on("prose")), (False, True))
-        self.assertTrue((self.personal / "notes/ask.md").exists())
+        self.assertTrue((self.data / "notes/ask.md").exists())
 
     # stopped halfway
 
@@ -177,9 +120,9 @@ class OneRepo(ProjectCase):
     def test_a_stopped_download_leaves_nothing_in_place(self):
         self.remote("good/tools", {"tidy": "Newer, not checked."})
         self.stop('*" fetch "*tools*', [self.project / "install.sh"])
-        self.assertEqual([p.name for p in (self.personal / "repos").iterdir()], [])
+        self.assertEqual([p.name for p in (self.data / "repos").iterdir()], [])
         self.install()
-        self.assertIn("Tidy up.", (self.personal / "repos/good/tools/skills/tidy/SKILL.md").read_text())
+        self.assertIn("Tidy up.", (self.data / "repos/good/tools/skills/tidy/SKILL.md").read_text())
 
     def test_a_stopped_update_goes_back(self):
         self.installed()
@@ -193,7 +136,7 @@ class OneRepo(ProjectCase):
 
     def test_edits_in_a_clone_are_never_lost(self):
         self.installed()
-        path = self.personal / "repos/good/tools"
+        path = self.data / "repos/good/tools"
         write(path / "skills/tidy/mine.md", "my edit")
         new = self.remote("good/tools", {"tidy": "Second version."})
         self.assertIn("changes of yours", self.upgrade("good/tools", check=False).stderr)
@@ -201,13 +144,13 @@ class OneRepo(ProjectCase):
         self.assertNotIn(new, self.catalog())
         out = self.index("remove", "good/tools").stdout
         self.assertIn("You changed files", out)
-        kept = self.personal / "repos/.removed/good/tools/skills/tidy/mine.md"
+        kept = self.data / "repos/.removed/good/tools/skills/tidy/mine.md"
         self.assertEqual(kept.read_text(), "my edit")
         self.assertFalse(path.exists())
 
     def test_a_commit_in_a_clone_is_kept_as_a_branch(self):
         self.installed()
-        path = self.personal / "repos/good/tools"
+        path = self.data / "repos/good/tools"
         skill(path / "skills/tidy", "tidy", "My own version.")
         run("git", "commit", "-qam", "mine", cwd=path, env=self.env)
         self.assertIn("a version of yours", self.install().stdout)
@@ -215,101 +158,73 @@ class OneRepo(ProjectCase):
         self.assertIn("My own version.", run("git", "log", "--branches", "-p", cwd=path, env=self.env).stdout)
 
 
-class Hook(ProjectCase):
-    """Accidents by hand: nobody can `git push` choices to the public project."""
+class OldCopy(ProjectCase):
+    """Moving from a version that kept your choices in personal/, inside the project folder."""
 
     def setUp(self):
         super().setUp()
-        self.project.rename(self.tmp / "my project")
-        self.project = self.tmp / "my project"
-        self.personal = self.project / "personal"
-        self.hook = self.project / ".git/hooks/pre-push"
+        self.installed()
+        self.tick("prose")
+        self.index("tell", "tidy", "never touch tests")
+        write(self.data / "notes/ask.md", "not committed\n")
+        self.old = self.tmp / "old-copy"
+        shutil.copytree(self.project, self.old, symlinks=True)
+        shutil.copytree(self.data, self.old / "personal", symlinks=True, ignore=lambda folder, _: [".git", ".gitignore"] if folder == str(self.data) else [])
+        shutil.rmtree(self.data)
+        for folder in index.SKILL_FOLDERS:
+            link = self.home / folder / "skill-index"
+            link.unlink()
+            link.symlink_to(self.old / "skill")
 
-    def push(self, *args):
-        return run("git", "push", "-q", *args, cwd=self.project, env=self.env, check=False)
+    def tree(self, folder):
+        return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
 
-    def test_choices_are_not_pushed_to_the_public_project(self):
+    def test_a_fresh_install_copies_your_choices(self):
+        before = self.tree(self.old)
+        edit = write(self.old / "personal/repos/fine/words/mine.md", "my edit")
+        before["personal/repos/fine/words/mine.md"] = edit.read_bytes()
+        catalog = (self.old / "personal/catalog.md").read_text()
+        out = self.install().stdout
+        self.assertIn(f"Copied your choices from {self.old}/personal", out)
+        self.assertEqual(self.catalog(), catalog)
+        self.assertTrue(self.is_on("prose") and self.is_on("tidy"))
+        self.assertIn("never touch tests", (self.data / "notes/tidy.md").read_text())
+        self.assertEqual((self.data / "notes/ask.md").read_text(), "not committed\n")
+        self.assertEqual((self.data / "repos/fine/words/mine.md").read_text(), "my edit")
+        self.assertEqual((self.home / ".claude/skills/skill-index").resolve(), self.project / "skill")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(self.tree(self.old), before)
+        self.assertNotIn("Copied", self.install().stdout)
+
+    def test_a_failed_move_leaves_nothing_half_made(self):
+        before = self.tree(self.old)
+        catalog = self.old / "personal/catalog.md"
+        good = catalog.read_text()
+        write(catalog, good + "- [x] broken\n")
+        self.assertIn("not in the right format", self.install(check=False).stderr)
+        write(catalog, good)
+        repair = self.break_git('*" commit -q "*')
+        self.assertIn("no luck", self.install(check=False).stderr)
+        repair()
+        self.assertEqual([p.name for p in self.home.iterdir() if p.name.startswith(".skill-index")], [])
+        self.assertEqual((self.home / ".claude/skills/skill-index").resolve(), self.old / "skill")
+        self.assertEqual(self.tree(self.old), before)
         self.install()
-        for args in (("origin", "HEAD:main"), ("origin", "HEAD:refs/heads/mine"), ("--all", "origin"),
-                     (f"{index.PUBLIC}", "HEAD:main"), ("https://github.com/agentique-ch/skill-index/", "HEAD:x")):
-            out = self.push(*args)
-            self.assertIn("would make your choices in personal/ public", out.stderr, args)
-        # also when they were deleted later
-        self.git("rm", "-rq", "--cached", "personal")
-        self.git("commit", "-qm", "gone")
-        self.assertIn("would make your choices", self.push("origin", "HEAD:main").stderr)
+        self.assertTrue(self.is_on("prose"))
 
-    def test_other_pushes_work(self):
-        self.install()
-        self.git("checkout", "-q", "-b", "fix", "origin/main")
-        write(self.project / "README.md", "# Better\n")
-        self.git("commit", "-qam", "docs: better")
-        self.assertEqual(self.push("origin", "fix").returncode, 0)
-        self.assertEqual(self.push("origin", ":fix").returncode, 0)
-        self.git("checkout", "-q", "main")
-        bare = self.tmp / "elsewhere"
-        run("git", "init", "-q", "--bare", bare, env=self.env)
-        self.assertEqual(self.push(bare, "HEAD:main").returncode, 0)
+    def test_an_old_copy_with_the_new_code_stops_and_explains(self):
+        before = self.tree(self.old)
+        for command in ((), ("upgrade",), ("update",), ("install", "--yes"), ("tell", "tidy", "x")):
+            out = run(sys.executable, self.old / "index.py", *command, env=self.env, check=False)
+            self.assertEqual(out.returncode, 1)
+            self.assertIn("from an older version", out.stderr)
+        self.assertEqual(self.tree(self.old), before)
+        self.assertFalse(self.data.exists())
 
-    def test_it_knows_every_way_to_write_the_address(self):
-        self.install()
-        line = f"refs/heads/main {self.git('rev-parse', 'HEAD')} refs/heads/main {'0' * 40}\n"
-
-        def refuses(address):
-            return subprocess.run([self.hook, "x", address], cwd=self.project, env=self.env, input=line, text=True,
-                                  capture_output=True).returncode == 1
-        for address in ("git@github.com:agentique-ch/skill-index.git", "https://GitHub.com/Agentique-CH/Skill-Index.git/",
-                        "git@github.com:dimslaev/skill-index.git", "ssh://git@github.com/dimslaev/skill-index",
-                        "https://GitHub.com/Dimslaev/Skill-Index.git/", "https://github.com/dimslaev/skills-index"):  # its old names
-            self.assertTrue(refuses(address), address)
-        for address in ("git@github.com:me/skill-index.git", "https://github.com/agentique-ch/skill-index-2",
-                        "https://github.com/dimslaev/skill-index-2", "https://github.com/dimslaev/my-skill-index"):
-            self.assertFalse(refuses(address), address)
-
-    def test_after_the_private_copy_upstream_cannot_be_pushed_to(self):
-        self.install()
-        self.private_copy()
-        self.hook.unlink()
-        self.assertIn("never-push", self.push("upstream", "HEAD:main").stderr)
-        self.assertEqual(self.push("origin", "HEAD:main").returncode, 0)
-
-    def test_an_existing_hook_is_kept(self):
-        write(self.hook, "#!/bin/sh\nexit 0\n")
-        self.assertIn("hook of your own, so nothing stops", self.install().stdout)
-        self.index("tell", "tidy", "x")
-        self.assertEqual(self.hook.read_text(), "#!/bin/sh\nexit 0\n")
-
-    def test_our_hook_is_updated_with_the_project(self):
-        self.install()
-        first = self.hook.read_text()
-        for number in range(2):
-            newer = f"{first}# version {number}\n"
-            self.publish({"hooks/pre-push": newer})
-            self.git("pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
-            self.assertNotIn("so nothing stops", self.install().stdout)
-            self.assertEqual(self.hook.read_text(), newer)
-        self.assertIn("would make your choices", self.push("origin", "HEAD:main").stderr)
-        # ours, but with a line of the user's
-        write(self.hook, f"{first}./my-checks\n")
-        self.assertIn("so nothing stops", self.install().stdout)
-        self.assertEqual(self.hook.read_text(), f"{first}./my-checks\n")
-
-    def test_a_shared_hooks_folder_is_left_alone(self):
-        shared = self.tmp / "hooks"
-        shared.mkdir()
-        self.git("config", "core.hooksPath", str(shared))
-        self.assertIn("core.hooksPath", self.install().stdout)
-        self.assertEqual(list(shared.iterdir()), [])
-        self.assertFalse(self.hook.exists())
-
-    def test_the_test_would_notice_a_leak(self):
-        self.install()
-        self.hook.unlink()
-        self.push("origin", "HEAD:main")
-        with self.assertRaises(AssertionError):
-            self.assert_nothing_public()
-        shutil.rmtree(self.remotes / PUBLIC)
-        run("git", "init", "-q", "--bare", self.remotes / PUBLIC, env=self.env)
+    def test_another_folder_in_its_place_is_left_alone(self):
+        write(self.data / "mine.txt", "x")
+        self.assertIn("already exists", self.install(check=False).stderr)
+        self.assertEqual([p.name for p in self.data.iterdir()], ["mine.txt"])
 
 
 if __name__ == "__main__":

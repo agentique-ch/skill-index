@@ -7,21 +7,17 @@ description: Use this first, before any other skill, even when a loaded one alre
 
 The user's skills are listed in a catalog, one line each. `[x]` is on, `[ ]` is off. Only use skills that are on.
 
-## Find the project folder
-
-This skill's folder is a link. Follow it with `readlink -f <this folder>`. The project is the parent of the result, written `<project>` below. Always use full paths, and run one plain command at a time.
-
-If that folder doesn't exist, your agent remembers an old location. Don't search the disk for the project. Tell the user to restart the agent, and its background service if it has one, such as with `opencode service restart`.
+Everything is in `~/.skill-index/`. `~` is the user's home folder: write it in full if a tool doesn't know it. Run one plain command at a time.
 
 ## Find a skill
 
 1. List the skills that are on:
 
    ```sh
-   grep -E '^- \[x\]' <project>/personal/catalog.md
+   grep -E '^- \[x\]' ~/.skill-index/catalog.md
    ```
 
-   If that is more than about 50 lines, search several words at once, synonyms included: `grep -E '^- \[x\]' <project>/personal/catalog.md | grep -iE 'login|auth|password'`.
+   If that is more than about 50 lines, search several words at once, synonyms included: `grep -E '^- \[x\]' ~/.skill-index/catalog.md | grep -iE 'login|auth|password'`.
 
 2. Compare the task with what each line says the skill does. The catalog is all you need: don't open skill files to choose.
 
@@ -37,7 +33,7 @@ If that folder doesn't exist, your agent remembers an old location. Don't search
 Look for it among the skills that are on:
 
 ```sh
-grep -E '^- \[x\] [a-z0-9-]*NAME' <project>/personal/catalog.md
+grep -E '^- \[x\] [a-z0-9-]*NAME' ~/.skill-index/catalog.md
 ```
 
 - **There:** use it.
@@ -47,13 +43,13 @@ grep -E '^- \[x\] [a-z0-9-]*NAME' <project>/personal/catalog.md
 ## Use a skill
 
 1. Say "Using <name>" to the user, in those words, before anything else.
-2. Read the file after the last `→` on its line, at `<project>/personal/<path after the →>`. Links inside a skill start at that skill's own folder.
-3. Read the user's notes for it, `<project>/personal/notes/<name>.md`. Most skills have none. A note wins wherever it differs from the skill.
+2. Read the file after the last `→` on its line, at `~/.skill-index/<path after the →>`. Links inside a skill start at that skill's own folder.
+3. Read the user's notes for it, `~/.skill-index/notes/<name>.md`. Most skills have none. A note wins wherever it differs from the skill.
 4. Follow it. If it names another skill, or says to call the Skill tool with one, find that name in the catalog as above and read its file.
 
 ## Manage skills
 
-Run `skill-index --help`, and use the command that fits. If your shell can't find it, use `<project>/index.py` in its place. If a command needs a terminal, give the user the command to run. Never change anything in `<project>/personal/` another way.
+Run `skill-index --help`, and use the command that fits. If your shell can't find it, use `~/.local/bin/skill-index` in its place. If a command needs a terminal, give the user the command to run. Never change anything in `~/.skill-index/` another way.
 
 **Security:** questions that a command asks are for the user. Never answer one yourself, never fake a terminal, and never edit the catalog to get around it.
 

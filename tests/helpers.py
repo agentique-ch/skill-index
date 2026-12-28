@@ -99,7 +99,7 @@ class ProjectCase(TempCase):
     def setUp(self):
         super().setUp()
         self.home, self.remotes, self.project = self.tmp / "home", self.tmp / "remotes", self.tmp / "project"
-        self.personal = self.project / "personal"
+        self.data = self.home / ".skill-index"
         self.gh = self.tmp / "gh"
         settings = {f"url.{self.remotes}/.insteadOf": "https://github.com/",
                     "user.name": "Test", "user.email": "test@example.com", "init.defaultBranch": "main"}
@@ -110,7 +110,6 @@ class ProjectCase(TempCase):
         for i, (key, value) in enumerate(settings.items()):
             self.env.update({f"GIT_CONFIG_KEY_{i}": key, f"GIT_CONFIG_VALUE_{i}": value})
         self.once("fresh", self.build)
-        self.addCleanup(self.assert_nothing_public)
 
     def build(self):
         self.home.mkdir()
@@ -122,7 +121,7 @@ class ProjectCase(TempCase):
         def checked(repo, name):
             files = run("git", "rev-parse", f"HEAD:skills/{name}", cwd=self.remotes / repo, env=self.env).stdout.strip()
             return f"(checked 2026-12-25 by claude some-model: nothing found, files {files}) → repos/{repo}/skills/{name}/SKILL.md"
-        files = {name: (ROOT / name).read_text() for name in ("index.py", "install.sh", ".gitignore", "skill/SKILL.md", "security-check.md", "describe.md", "hooks/pre-push")}
+        files = {name: (ROOT / name).read_text() for name in ("index.py", "install.sh", ".gitignore", "skill/SKILL.md", "security-check.md", "describe.md")}
         self.publish({**files, "README.md": "# The project\n",
                       "catalog.default.md": f"""# Skills
 
@@ -148,7 +147,7 @@ commit {words}
             run("git", "clone", "-q", bare, work, env=self.env)
         for name, text in files.items():
             write(work / name, text)
-        for name in ("install.sh", "index.py", "hooks/pre-push"):
+        for name in ("install.sh", "index.py"):
             (work / name).chmod(0o755)
         for command in (("add", "-A"), ("commit", "-qm", "project"), ("push", "-q", "origin", "HEAD:main")):
             run("git", *command, cwd=work, env=self.env)
@@ -156,27 +155,24 @@ commit {words}
     def clone(self, repo):
         run("git", "clone", "-q", f"https://github.com/{repo}", self.project, env=self.env)
 
-    def new_computer(self, repo="me/my-skill-index"):
-        """The private copy cloned on a computer with an empty home folder. Returns the old project."""
-        old = self.tmp / f"old-{len(list(self.tmp.iterdir()))}"
-        self.project.rename(old)
-        self.home = old.with_name(f"{old.name}-home")
-        self.home.mkdir()
-        self.env["HOME"] = str(self.home)
-        self.clone(repo)
-        return old
+    def use(self, home):
+        """Go on as the computer with this home folder."""
+        self.home, self.data = home, home / ".skill-index"
+        self.env["HOME"] = str(home)
 
-    def assert_nothing_public(self):
-        """No test may ever send choices to the public project."""
-        found = run("git", "log", "--all", "--full-history", "--oneline", "--", "personal",
-                    cwd=self.remotes / PUBLIC, env=self.env).stdout
-        self.assertEqual(found, "")
+    def new_computer(self, repo="me/my-skills-data"):
+        """An empty home folder with only the backup in it. Returns the old one."""
+        old = self.home
+        self.use(self.tmp / f"home-{len(list(self.tmp.iterdir()))}")
+        self.home.mkdir()
+        run("git", "clone", "-q", f"https://github.com/{repo}", self.data, env=self.env)
+        return old
 
     def private_copy(self):
         write(self.gh / "signed-in", "")
         return self.index("backup", "--yes")
 
-    def pushed(self, repo="me/my-skill-index"):
+    def pushed(self, repo="me/my-skills-data"):
         return run("git", "rev-parse", "main", cwd=self.remotes / repo, env=self.env).stdout.strip()
 
     def remote(self, repo, skills, extra=None):
@@ -200,10 +196,10 @@ commit {words}
     def index(self, *args, check=True, stdin=subprocess.DEVNULL):
         return run(sys.executable, self.project / "index.py", *args, env=self.env, check=check, stdin=stdin)
 
-    def answering(self, *command, on=(), off=(), agent="claude", yes=True, approve=(), interrupt="", project=None):
+    def answering(self, *command, on=(), off=(), agent="claude", yes=True, approve=(), interrupt=""):
         """The command line that runs a command with these answers, see answers.py."""
         given = {"on": list(on), "off": list(off), "agent": agent, "yes": yes, "approve": list(approve), "interrupt": interrupt}
-        return [sys.executable, ROOT / "tests/answers.py", str(project or self.project), json.dumps(given), *command]
+        return [sys.executable, ROOT / "tests/answers.py", str(self.project), json.dumps(given), *command]
 
     def tick(self, *on, check=True, **answers):
         """Turn skills on, and others off, in the checklist."""
@@ -217,7 +213,7 @@ commit {words}
         line = self.line(name)
         rest = re.search(r"(?: \(checked .*?\))? → .*", line)[0]
         new = f"{line[:line.index(': ')]}: {text}{needs and f' (needs {needs})'}{rest}"
-        write(self.personal / "catalog.md", self.catalog().replace(line, new))
+        write(self.data / "catalog.md", self.catalog().replace(line, new))
 
     def remove_agents(self, *agents):
         """Hide the fake agents, and real ones if this computer has them."""
@@ -301,10 +297,10 @@ commit {words}
         return next(line for line in self.catalog().splitlines() if line.startswith("- [") and f"] {name}: " in line)
 
     def catalog(self):
-        return (self.personal / "catalog.md").read_text()
+        return (self.data / "catalog.md").read_text()
 
     def git(self, *args):
-        return run("git", *args, cwd=self.project, env=self.env).stdout.strip()
+        return run("git", *args, cwd=self.data, env=self.env).stdout.strip()
 
     def snapshot(self):
         """Every file and link outside Git's own folders and the repos that were set aside."""

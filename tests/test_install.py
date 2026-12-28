@@ -18,11 +18,11 @@ class Install(ProjectCase):
         for file in FILES:
             self.assertEqual((self.home / file).read_text().count(index.PARAGRAPH), 1)
         settings = json.loads((self.home / ".claude/settings.json").read_text())
-        self.assertEqual(settings["permissions"]["allow"], [f"Read(/{self.project}/**)"])
+        self.assertEqual(settings["permissions"]["allow"], [f"Read(/{self.data}/**)"])
         # the recorded commit, not the newest one
-        self.assertIn("Tidy up.", (self.personal / "repos/good/tools/skills/tidy/SKILL.md").read_text())
+        self.assertIn("Tidy up.", (self.data / "repos/good/tools/skills/tidy/SKILL.md").read_text())
         self.assertEqual(self.git("status", "--porcelain"), "")
-        self.assertEqual(self.git("ls-files", "personal").splitlines(), ["personal/catalog.md"])
+        self.assertEqual(self.git("ls-files").splitlines(), [".gitignore", "catalog.md"])
         self.assertEqual(self.git("log", "-1", "--format=%s"), "install")
 
     def test_the_command_gets_a_short_name(self):
@@ -51,11 +51,11 @@ class Install(ProjectCase):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.git("rev-parse", "HEAD"), commit)
 
-    def test_without_an_answer_nothing_outside_the_project_changes(self):
+    def test_without_an_answer_only_your_data_is_made(self):
         out = run(self.project / "install.sh", env=self.env).stdout
         self.assertIn("Skipped", out)
-        self.assertEqual(list(self.home.iterdir()), [])
-        self.assertTrue((self.personal / "catalog.md").exists())
+        self.assertEqual(list(self.home.iterdir()), [self.data])
+        self.assertTrue((self.data / "catalog.md").exists())
 
     def test_keeps_what_is_already_there(self):
         write(self.home / ".claude/CLAUDE.md", "My rules.\n")

@@ -247,7 +247,7 @@ class Checks(ProjectCase):
     def unchecked(self, name):
         """Leave a skill on without a check, like those that are on from the start."""
         line = index.re.sub(r" \(checked .*?\)", "", self.line(name)).replace("- [ ]", "- [x]")
-        write(self.personal / "catalog.md", self.catalog().replace(self.line(name), line))
+        write(self.data / "catalog.md", self.catalog().replace(self.line(name), line))
         self.index("tell", "ask", "x")
 
     def test_a_skill_that_is_on_can_be_checked(self):

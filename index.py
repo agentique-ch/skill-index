@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The skill-index command: manages the skills in personal/. Run it with --help."""
+"""The skill-index command: manages the skills in ~/.skill-index. Run it with --help."""
 import argparse
 import concurrent.futures
 import contextlib
@@ -22,12 +22,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-PERSONAL = ROOT / "personal"
-CATALOG = PERSONAL / "catalog.md"
-REPOS = PERSONAL / "repos"
+DATA = Path.home() / ".skill-index"  # yours, a Git repo of its own, so none of it can end up in the public project
+CATALOG = DATA / "catalog.md"
+REPOS = DATA / "repos"
+SKILL_FOLDERS = (".claude/skills", ".agents/skills", ".freehand/skills")
 REMOVED = REPOS / ".removed"
 PUBLIC = "https://github.com/agentique-ch/skill-index"
-COPY = "my-skill-index"
+COPY = "my-skills-data"
 UPGRADED = "SKILL_INDEX_UPGRADED"  # tells the new version that it was just started by the old one
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 REPO = re.compile(r"(?:https://)?(?:github\.com/)?([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*?)(?:\.git)?/?")
@@ -457,18 +458,18 @@ def told(skill):
     return "\n  ".join([f"{skill.name}: {what}{', and you approved it' if check.approved else ''}", *lines])
 
 
-# --- personal/, tracked in this project's own Git repo ------------------------
+# --- ~/.skill-index, a Git repo of its own -----------------------------------
 
 LOCATIONS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
              "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX")
-written = {}  # the files this command wrote since its last commit, as they were before
+written = set()  # the files this command wrote since its last commit
 
 
 def hide_password(text):
     return re.sub(r"//[^/@\s]*@", "//", text)
 
 
-def git(*args, cwd=ROOT, check=True, feed=""):
+def git(*args, cwd=DATA, check=True, feed=""):
     """Run Git in exactly this repo, without hooks, prompts or signing. Returns its output."""
     options = ["commit.gpgsign=false", "core.hooksPath=/dev/null", "core.quotePath=false", "advice.detachedHead=false",
                "safe.bareRepository=explicit"]
@@ -481,35 +482,80 @@ def git(*args, cwd=ROOT, check=True, feed=""):
     return done.stdout.strip()
 
 
-def as_someone():
+def as_someone(folder):
     """Options that let Git commit for a user who never told it who they are."""
-    return [] if git("config", "user.email", check=False) else [
+    return [] if git("config", "user.email", cwd=folder, check=False) else [
         "-c", "user.name=skill-index", "-c", "user.email=skill-index@localhost"]
 
 
-def commit(message):
-    """Commit what changed in personal/, and nothing else in the project."""
-    git("add", "-A", "--", "personal")
-    if git("diff", "--cached", "--name-only", "--", "personal"):
-        git(*as_someone(), "commit", "-q", "-m", message, "--", "personal")
+def commit(message, folder=DATA):
+    if git("status", "--porcelain", cwd=folder):
+        git("add", "-A", cwd=folder)
+        git(*as_someone(folder), "commit", "-q", "-m", message, cwd=folder)
     written.clear()
 
 
-def check_project():
-    """Stop if Git is not in a state where a change to personal/ can be committed."""
-    try:
-        state = Path(git("rev-parse", "--absolute-git-dir"))
-    except Stop as problem:
-        raise Stop(f"{ROOT} has to be a Git repo of its own, not a ZIP download. Get it with:\n"
-                   f"  git clone {PUBLIC}\n{problem}") from problem
-    if (PERSONAL / ".git").exists():
-        raise Stop(f"{PERSONAL} is from an older version, which kept it as a separate Git repo. Move that folder away, "
-                   "run install.sh, then copy your notes/ back.")
-    if any((state / name).exists() for name in ("rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD")):
-        raise Stop(f"Git is in the middle of something in {ROOT}, so nothing was changed. `git status` there says what.")
+def old_copy():
+    """The choices in a project folder of an older version that an agent still links to, or nothing."""
+    for folder in SKILL_FOLDERS:
+        link = Path.home() / folder / "skill-index"
+        old = link.resolve().parent / "personal"
+        if link.is_symlink() and (old / "catalog.md").exists():
+            return old
+    return None
+
+
+def prepare():
+    """Make ~/.skill-index if it is not there: from an older version's choices, or with the default skills. It is built
+    beside its place, so a failure leaves nothing half made."""
+    if CATALOG.exists():
+        return
+    if (DATA / ".git").exists():
+        gone = git("ls-files", "--deleted").splitlines()
+        if gone:
+            git("checkout", "-q", "--", *gone)
+            print("Your choices were deleted, but not committed that way, so they are back.")
+            return
+    if DATA.exists():
+        raise Stop(f"{DATA} already exists, but has no catalog.md. Move it away and run this again.")
+    old = old_copy()
+    with tempfile.TemporaryDirectory(prefix=".skill-index-", dir=Path.home()) as tmp:
+        new = Path(tmp) / "data"
+        (new / "repos").mkdir(parents=True)
+        (new / ".gitignore").write_text("/repos/\n.DS_Store\n__pycache__/\n")
+        git("init", "-q", cwd=new)
+        git("symbolic-ref", "HEAD", "refs/heads/main", cwd=new)
+        if old:
+            move_over(old, new)
+        else:
+            shutil.copy(ROOT / "catalog.default.md", new / "catalog.md")
+        commit(f"moved from {old}" if old else "install", new)
+        new.rename(DATA)
+    if old:
+        print(f"Copied your choices from {old} to {DATA}. The old folder was not changed.")
+
+
+def move_over(old, new):
+    """Copy an older version's choices. Fails before anything is in place if its catalog can't be read."""
+    text = (old / "catalog.md").read_bytes().decode("utf-8", "replace")
+    parse(text)
+    (new / "catalog.md").write_text(text)
+    for name in ("notes", "repos"):
+        if (old / name).is_dir():
+            shutil.copytree(old / name, new / name, symlinks=True, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns(".removed", ".new", ".DS_Store"))
+
+
+def check_data():
+    """Stop if Git is not in a state where a change can be committed."""
+    state = DATA / ".git"
+    for name in ("index.lock", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"):
+        if (state / name).exists():
+            raise Stop(f"Git is in the middle of something in {DATA} (.git/{name}), so nothing was changed. "
+                       "`git status` there says what.")
     if not (state / "MERGE_HEAD").exists():
         return
-    here = f"git -C '{ROOT}'"
+    here = f"git -C '{DATA}'"
     files = git("diff", "--name-only", "--diff-filter=U").splitlines()
     todo = ("In these files, keep what you want from both sides, with one line per skill, and delete the lines that "
             "start with <<<<<<<, ======= and >>>>>>>:\n  " + "\n  ".join(files) + "\nIf you are an agent, ask the user "
@@ -527,7 +573,9 @@ def load():
 
 def put(file, text):
     """Write one of the user's files, or take it away if there is no text."""
-    written.setdefault(file, file.read_text() if file.exists() else "")
+    if not written:
+        commit("edited by hand")  # what the user changed while this command ran, so going back can't lose it
+    written.add(file)
     if text:
         file.parent.mkdir(exist_ok=True)
         file.write_text(text)
@@ -585,13 +633,13 @@ def check_approvals():
 
 
 def put_back():
-    """After a failed command, take back what it did since its last commit. Nothing else is touched."""
-    moved = CATALOG in written
-    for file, text in list(written.items()):
-        put(file, text)
-    git("reset", "-q", "--", "personal", check=False)
-    if moved:
-        match_repos(load()[1])
+    """After a failed command, go back to the last commit if it wrote anything since."""
+    if not written:
+        return
+    git("add", "-A")
+    git("reset", "-q", "--hard")
+    written.clear()
+    match_repos(load()[1])
 
 
 # --- repos on disk -----------------------------------------------------------
@@ -686,16 +734,6 @@ def match_repos(sections):
 
 # --- the private copy on GitHub ----------------------------------------------
 
-def is_public_project(address):
-    # its old names too: clones still use them, and GitHub redirects them here
-    return bool(re.search(r"(^|[/:])(agentique-ch/skill-index|dimslaev/skills?-index)(\.git)?/*$", address, re.I | re.M))
-
-
-def remote(name):
-    """The address of a remote, without passwords."""
-    return hide_password(git("remote", "get-url", name, check=False))
-
-
 def pushes_to():
     """Where a push to origin goes, without passwords. It can be more than one address, on lines of their own."""
     return hide_password(git("remote", "get-url", "--push", "--all", "origin", check=False))
@@ -704,8 +742,7 @@ def pushes_to():
 def backup_address():
     """Where changes are pushed to. Nothing if backup was never set up for the present origin."""
     origin = pushes_to()
-    on = origin == git("config", "--local", "skill-index.backup", check=False)
-    return origin if on and not is_public_project(origin) else ""
+    return origin if origin == git("config", "--local", "skill-index.backup", check=False) else ""
 
 
 def behind():
@@ -713,7 +750,7 @@ def behind():
 
 
 def gh(*args):
-    return subprocess.run(["gh", *args], cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    return subprocess.run(["gh", *args], cwd=DATA, stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
 
 def have_gh():
@@ -737,19 +774,20 @@ def push():
     except Stop as problem:
         if "[rejected]" not in str(problem):
             raise
+        if not git("rev-parse", "-q", "--verify", "origin/main", check=False):
+            raise Stop("that repo is not empty, so nothing was pushed. If it is your backup from another computer, "
+                       f"move {DATA} away and clone it there instead.") from problem
         raise Stop(f"your private copy has changes from another computer. To combine them, run:\n"
-                   f"  git -C '{ROOT}' pull --no-rebase origin main\n  '{ROOT / 'install.sh'}'\n"
+                   f"  git -C '{DATA}' pull --no-rebase origin main\n  '{ROOT / 'install.sh'}'\n"
                    f"  {SCRIPT} backup\nIf Git reports a conflict, run the last one to see what to do.") from problem
 
 
 def start_backup(yes):
     """Push to origin from now on, if it is private."""
-    origin = pushes_to()
-    private = False if is_public_project(origin) else is_private()
+    origin, private = pushes_to(), is_private()
     if private is False:
-        raise Stop(f"{origin} is public, so your choices are not pushed to it. If it is your origin now, "
-                   f"this lets you make a private copy instead:\n  git -C '{ROOT}' remote rename origin fork\n"
-                   f"  {SCRIPT} backup")
+        raise Stop(f"{origin} is public, so your choices are not pushed to it. To use another repo, run:\n"
+                   f"  git -C '{DATA}' remote remove origin\n  {SCRIPT} backup")
     if private is None and not yes:
         raise Stop(f"GitHub's gh tool can't tell if {origin} is private, so nothing was pushed. Everyone "
                    f"who can read it could read your notes and choices. If you checked that it is private, run:\n"
@@ -759,44 +797,16 @@ def start_backup(yes):
     print(f"Backed up to {origin}. Every change is pushed there from now on.")
 
 
-def put_hook():
-    """Put our Git hook in place, or its newest version. Returns whether it is there: a hook of the user's own, or ours
-    with their edits, is kept."""
-    ours, hook = ROOT / "hooks/pre-push", ROOT / git("rev-parse", "--git-common-dir") / "hooks/pre-push"
-    if hook.exists() and hook.read_bytes() != ours.read_bytes():
-        shipped = git("log", "--format=", "--raw", "--no-abbrev", "--", "hooks/pre-push")
-        if git("hash-object", "--no-filters", str(hook)) not in shipped:
-            return False
-    hook.parent.mkdir(exist_ok=True)
-    shutil.copy(ours, hook)
-    return True
-
-
-def guard():
-    """Make it hard to push choices to the public project by hand, too."""
-    origin = remote("origin")
-    if origin and not is_public_project(origin) and not remote("upstream"):
-        git("remote", "add", "upstream", PUBLIC)
-    if is_public_project(remote("upstream")):
-        git("remote", "set-url", "--push", "upstream", "never-push-your-choices-to-the-public-project")
-    if git("config", "--get-all", "core.hooksPath").splitlines()[:-1]:  # the last one is our own option
-        print("\n! You use core.hooksPath, so nothing stops a `git push` of your choices to the public project.")
-    elif not put_hook():
-        print("\n! You have a pre-push hook of your own, so nothing stops a `git push` of your choices to the public project.")
-
-
 def cmd_backup(args):
-    load()
-    origin = remote("origin")
+    origin = pushes_to()
+    if origin and args.address:
+        raise Stop(f"origin is {origin}. To use another repo, first run:\n  git -C '{DATA}' remote remove origin")
     if backup_address():
         push()
         print(f"Backed up to {origin}. Every change is pushed there.")
         return
-    if origin and not is_public_project(origin):  # a private copy on a new computer, or a fork
-        if args.address:
-            raise Stop(f"origin is {origin}. To use another repo, first run:\n  git -C '{ROOT}' remote rename origin old")
+    if origin:  # a backup that was cloned on a new computer
         start_backup(args.yes)
-        guard()
         return
     if not args.address and not have_gh():
         print(f"GitHub's gh tool is not installed or not signed in. To back up by hand:\n"
@@ -804,36 +814,26 @@ def cmd_backup(args):
               f"2. Run: {SCRIPT} backup https://github.com/YOU/{COPY}.git --yes")
         return
     if not args.address and not args.yes:
-        print(f"This creates a private GitHub repo called {COPY}: a copy of this project with your list of skills "
-              "and notes. Every change is pushed to it.")
+        print(f"This creates a private GitHub repo called {COPY}, with your list of skills and your rules. "
+              "Every change is pushed to it.")
         if not sys.stdin.isatty():
             print(f"If the user says yes, run: {SCRIPT} backup --yes")
             return
         if not said_yes("Create it?"):
             print("Nothing was created.")
             return
-    if origin:
-        git("remote", "rename", "origin", "upstream")
     try:
         if args.address:
             git("remote", "add", "--", "origin", args.address)
         else:
-            done = gh("repo", "create", COPY, "--private", "--source", str(ROOT), "--remote", "origin")
+            done = gh("repo", "create", COPY, "--private", "--source", str(DATA), "--remote", "origin")
             if done.returncode:
-                raise Stop(f"The private copy was not made:\n{done.stderr.strip()}\nIf {COPY} already exists and is "
-                           "empty, run `backup` with its address. If it is from another computer, clone it and run its "
-                           "install.sh instead.")
+                raise Stop(f"The private repo was not made:\n{done.stderr.strip()}\nIf {COPY} already exists and is "
+                           "empty, run `backup` with its address.")
         start_backup(args.yes)
-    except BaseException as problem:
+    except BaseException:
         git("remote", "remove", "origin", check=False)
-        if origin:
-            git("remote", "rename", "upstream", "origin")
-        if "another computer. To" in str(problem):
-            raise Stop("that repo is not empty, so nothing was pushed. If it is your private copy from another computer, "
-                       "clone it and run its install.sh instead.") from problem
         raise
-    git("branch", "--set-upstream-to=origin/main", check=False)  # what a plain `git pull` uses
-    guard()
 
 
 # --- install -----------------------------------------------------------------
@@ -862,7 +862,7 @@ def said_yes(question):
 
 def make_links(yes):
     global SCRIPT
-    todo, targets = {}, {f"{folder}/skill-index": ROOT / "skill" for folder in (".claude/skills", ".agents/skills", ".freehand/skills")}
+    todo, targets = {}, {f"{folder}/skill-index": ROOT / "skill" for folder in SKILL_FOLDERS}
     for name, target in {**targets, ".local/bin/skill-index": ROOT / "index.py"}.items():
         link = Path.home() / name
         if link.exists() and not link.is_symlink():
@@ -911,7 +911,7 @@ def add_paragraph(yes):
 
 def allow_reading(yes):
     file = Path.home() / ".claude/settings.json"
-    rule = f"Read(/{ROOT}/**)"
+    rule = f"Read(/{DATA}/**)"
     try:
         settings = json.loads(file.read_text()) if file.exists() else {}
         allowed = settings.setdefault("permissions", {}).setdefault("allow", [])
@@ -927,31 +927,20 @@ def allow_reading(yes):
 
 
 def set_up(yes):
-    """Everything outside personal/."""
-    guard()
+    """Everything outside ~/.skill-index."""
     make_links(yes)
     add_paragraph(yes)
     allow_reading(yes)
 
 
 def cmd_install(args):
-    REPOS.mkdir(parents=True, exist_ok=True)
-    gone = git("ls-files", "--deleted", "--", "personal").splitlines()
-    if str(CATALOG.relative_to(ROOT)) in gone:
-        git("checkout", "-q", "--", *gone)
-        print("Your choices were deleted, but not committed that way, so they are back.")
-    if not CATALOG.exists():
-        shutil.copy(ROOT / "catalog.default.md", CATALOG)
-    check_approvals()
-    _, sections = load()
-    commit("edited by hand" if git("log", "-1", "--format=%h", "--", "personal", check=False) else "install")
-    missing = match_repos(sections)
+    missing = match_repos(load()[1])
     check_approvals()  # again, now that every repo is here
     commit("check: turned off what was not checked")
     set_up(args.yes)
-    origin = remote("origin")
-    if not origin or is_public_project(origin):
-        print('\nYour choices are only on this computer. To keep a private copy on GitHub, run: ' + f"{SCRIPT} backup")
+    origin = pushes_to()
+    if not origin:
+        print(f"\nYour choices are only on this computer. To keep a private copy on GitHub, run: {SCRIPT} backup")
     elif not backup_address() and not is_private():
         print(f"\nYour changes are not pushed to {origin}. If it is private, run: {SCRIPT} backup")
     elif not backup_address() and offer("Push every change to your private copy?", [origin], args.yes):
@@ -1170,23 +1159,18 @@ def show_update(section, sha, agent):
 
 def upgrade_self():
     """Bring this project to its newest version, if the user says yes. Then starts again as that version."""
-    source = next((name for name in ("upstream", "origin") if is_public_project(remote(name))), "")
-    if not source:
-        print("! No remote leads to the public skill-index, so skill-index itself was skipped.")
-        return
-    git("fetch", "-q", source, "main")
-    new = git("rev-parse", "FETCH_HEAD")
-    if new == git("merge-base", "HEAD", new, check=False):
+    git("fetch", "-q", "origin", "main", cwd=ROOT)
+    new = git("rev-parse", "FETCH_HEAD", cwd=ROOT)
+    if new == git("merge-base", "HEAD", new, cwd=ROOT, check=False):
         print("skill-index is up to date.")
         return
-    print("\n## skill-index\nWhat is new:\n" + safe(git("log", "--no-merges", "--format=- %s", f"HEAD..{new}"), "\n"))
+    print("\n## skill-index\nWhat is new:\n" + safe(git("log", "--no-merges", "--format=- %s", f"HEAD..{new}", cwd=ROOT), "\n"))
     if not said_yes("Upgrade skill-index?"):
         print("skill-index was not upgraded.")
         return
     try:
-        git(*as_someone(), "merge", "-q", "--no-edit", new)
+        git("merge", "-q", "--ff-only", new, cwd=ROOT)  # what `git pull --ff-only` does, for exactly the version shown
     except Stop as problem:
-        git("merge", "--abort", check=False)
         raise Stop(f"it was not upgraded, because files of the project were changed here. {problem}") from problem
     print("Upgraded skill-index.", flush=True)
     os.environ[UPGRADED] = "1"
@@ -1197,7 +1181,7 @@ def cmd_upgrade(args):
     need_person(f"upgrade {args.repo or ''}")
     failed, agent = [], ""
     if os.environ.pop(UPGRADED, ""):
-        set_up(False)  # the new version can bring other links or a newer hook
+        set_up(False)  # the new version can bring other links
     elif not args.repo:
         try:
             upgrade_self()
@@ -1456,7 +1440,7 @@ def choose(repo=""):
 
 def notes(name):
     """(the file with your rules for a skill, the first line of that file)."""
-    return PERSONAL / "notes" / f"{name}.md", f"# My notes for {name}"
+    return DATA / "notes" / f"{name}.md", f"# My notes for {name}"
 
 
 def cmd_tell(args):
@@ -1489,25 +1473,33 @@ def cmd_edit(args):
         name = skill.name
     file, title = notes(name)
     editor = find_editor()
-    put(file, file.read_text() if file.exists() else f"{title}\n\n")
+    old = file.read_text() if file.exists() else ""
+
+    def undo():  # only this file: others can hold edits made while the editor was open
+        file.write_text(old) if old else file.unlink(missing_ok=True)
+
+    file.parent.mkdir(exist_ok=True)
+    file.write_text(old or f"{title}\n\n")
     print(f"Opening your rules for {name} in: {editor}\nSave and close the file when you are done.", flush=True)
     try:
         failed = subprocess.call([*shlex.split(editor), str(file)])
     except KeyboardInterrupt:
         failed = 0  # the editor can be another window, so keep what was saved there
     except (OSError, ValueError) as error:
+        undo()
         raise Stop(f"the editor could not start ({error}). Set EDITOR to the one you use.") from error
     if failed:
+        undo()
         raise Stop(f"{editor} ended with an error, so the rules for {name} were not changed.")
     if file.exists() and file.read_text().strip() in ("", title):
-        put(file, "")
+        file.unlink()
     commit(f"note: {name}")
     print(f"Your rules for {name}:\n{file.read_text()}" if file.exists() else f"There are no rules for {name}.")
 
 
 def only_one():
     """Let one command at a time change things. The system drops the lock when this process ends."""
-    lock = os.open(ROOT, os.O_RDONLY)
+    lock = os.open(Path.home(), os.O_RDONLY)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as error:
@@ -1518,7 +1510,7 @@ ABOUT = """Manage the skills that your coding agents can use. A skill is checked
 its files were checked before."""
 MORE = f"""Changes to these files by hand are saved too, by the next command that changes something:
   {CATALOG}  a skill's line: what it does, when to use it
-  {PERSONAL / 'notes'}/  your rules for each skill, which win over the skill
+  {DATA / 'notes'}/  your rules for each skill, which win over the skill
 
 Agents: `tell`, `add` and `remove` ask nothing, so you can run them when the user asks.
 `pick` prints all skills when it is not run in a terminal.
@@ -1526,6 +1518,11 @@ Everything else is answered by the user in their own terminal. Give them the com
 
 
 def main(argv=None):
+    if (ROOT / "personal/catalog.md").exists():
+        print(f"This folder is from an older version, which kept your skills inside it. They now go in {DATA}. Nothing of "
+              "yours was changed. Install the new version next to this folder, and it copies your choices:\n"
+              f"  git clone {PUBLIC} '{ROOT}-new' && '{ROOT}-new/install.sh'", file=sys.stderr)
+        return 1
     parser = argparse.ArgumentParser(prog="skill-index", epilog=MORE.replace("%", "%%"),
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", metavar="command", help=argparse.SUPPRESS)
@@ -1564,21 +1561,21 @@ def main(argv=None):
     try:
         args.command = args.command or "pick"
         if args.command == "pick" and not in_terminal():
-            check_project()
+            check_data()
             show_list()
             return 0
         only_one()
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so a stopped command is put back too
-        check_project()
-        if args.command != "install" and CATALOG.exists():
-            check_approvals()  # also stops here if the catalog can't be read, so that is never committed
-            commit("edited by hand")  # keep it out of this command's own commit
+        if args.command == "install":
+            prepare()
+        check_data()
+        check_approvals()  # also stops here if the catalog can't be read, so that is never committed
+        commit("edited by hand")  # keep it out of this command's own commit
         before, problem = git("rev-parse", "-q", "--verify", "HEAD", check=False), None
         try:
             args.run(args)
         except BaseException as error:
-            if args.command != "install":
-                put_back()
+            put_back()
             if not isinstance(error, Stop) or git("rev-parse", "HEAD", check=False) == before:
                 raise
             problem = error  # part of it was saved, such as the skills that nothing was found in

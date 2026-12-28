@@ -18,7 +18,7 @@ class Failures(ProjectCase):
     OLD_COMMITS = '*"checkout -q --detach "[0-9a-f]*|*"fetch -q --depth 1 "*" "[0-9a-f]*'
 
     def tidy(self):
-        return self.personal / "repos/good/tools/skills/tidy/SKILL.md"
+        return self.data / "repos/good/tools/skills/tidy/SKILL.md"
 
     # install
 
@@ -58,7 +58,7 @@ class Failures(ProjectCase):
         self.assertIn("could not be downloaded", self.tick("prose", check=False).stderr)
         (self.tmp / "gone").rename(self.remotes / "fine")
         self.tick("prose")
-        self.assertTrue((self.personal / "repos/fine/words/skills/prose/SKILL.md").exists())
+        self.assertTrue((self.data / "repos/fine/words/skills/prose/SKILL.md").exists())
 
     # a failed command changes nothing
 
@@ -71,7 +71,7 @@ class Failures(ProjectCase):
         for command in (("tell", "tidy", "x"), ("remove", "good/tools")):
             self.assertEqual(self.index(*command, check=False).returncode, 1)
             self.assertEqual(self.snapshot(), before, command)
-        note = write(self.personal / "notes/tidy.md", "by hand\n")
+        note = write(self.data / "notes/tidy.md", "by hand\n")
         self.assertEqual(self.tick("prose", check=False).returncode, 1)
         self.assertEqual(note.read_text(), "by hand\n")
         self.assertFalse(self.is_on("prose"))
@@ -82,17 +82,17 @@ class Failures(ProjectCase):
     def test_a_catalog_that_cannot_be_read_is_not_committed(self):
         self.installed()
         good = self.catalog()
-        write(self.personal / "catalog.md", good.replace("- [x] tidy", "- [y] tidy"))
+        write(self.data / "catalog.md", good.replace("- [x] tidy", "- [y] tidy"))
         self.assertIn("not in the right format", self.tick("prose", check=False).stderr)
         self.assertIn("[y] tidy", self.catalog())
-        self.assertEqual(self.git("status", "--porcelain"), "M personal/catalog.md")
-        write(self.personal / "catalog.md", good)
+        self.assertEqual(self.git("status", "--porcelain"), "M catalog.md")
+        write(self.data / "catalog.md", good)
         self.tick("prose")
 
     def test_a_lock_stops_a_command_before_it_starts(self):
         self.installed()
         before = self.snapshot()
-        write(self.project / ".git/index.lock", "")
+        write(self.data / ".git/index.lock", "")
         self.assertIn("index.lock", self.tick("prose", check=False).stderr)
         self.assertEqual(self.snapshot(), before)
 
@@ -218,8 +218,8 @@ class Failures(ProjectCase):
         self.installed()
         self.private_copy()
         other = self.tmp / "other"
-        run("git", "clone", "-q", "https://github.com/me/my-skill-index", other, env=self.env)
-        write(other / "personal/notes/plan.md", "short\n")
+        run("git", "clone", "-q", "https://github.com/me/my-skills-data", other, env=self.env)
+        write(other / "notes/plan.md", "short\n")
         for command in (("add", "-A"), ("commit", "-qm", "note: plan"), ("push", "-q")):
             run("git", *command, cwd=other, env=self.env)
         self.assertIn("changes from another computer", self.tick("prose").stdout)
@@ -229,7 +229,7 @@ class Failures(ProjectCase):
         self.index("backup")
         self.assertNotIn("last changes", self.index().stdout)
         self.assertTrue(self.is_on("prose"))
-        self.assertTrue((self.personal / "notes/plan.md").exists())
+        self.assertTrue((self.data / "notes/plan.md").exists())
 
     # found by the second review
 
@@ -257,13 +257,13 @@ class Failures(ProjectCase):
     def test_finder_files_are_not_changes(self):
         self.installed()
         for place in ("", "repos", "repos/good", "repos/good/tools", "notes", "repos/x"):
-            write(self.personal / place / ".DS_Store", "x")
-        write(self.personal / "__pycache__/x.pyc", "x")
+            write(self.data / place / ".DS_Store", "x")
+        write(self.data / "__pycache__/x.pyc", "x")
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.tick("plan")
         self.assertTrue(self.is_on("plan"))
         self.index("remove", "good/tools")
-        self.assertFalse((self.personal / "repos/good").exists())
+        self.assertFalse((self.data / "repos/good").exists())
         self.assertNotIn(".DS_Store", self.git("ls-files"))
 
     def test_a_repo_or_setting_cannot_hide_a_change(self):
@@ -285,16 +285,19 @@ class Failures(ProjectCase):
         self.private_copy()
         first = self.new_computer()
         self.install()
-        run(sys.executable, first / "index.py", "add", "two/pack", env=self.env)
-        run(*self.answering(off=["tidy"], project=first), env=self.env)
+        second = self.home
+        self.use(first)
+        self.index("add", "two/pack")
+        self.tick(off=["tidy"])
+        self.use(second)
         self.index("add", "one/pack")
         self.assertIn("If Git reports a conflict", self.tick("plan").stdout)
-        run("git", "pull", "-q", "--no-rebase", "origin", "main", cwd=self.project, env=self.env, check=False)
+        run("git", "pull", "-q", "--no-rebase", "origin", "main", cwd=self.data, env=self.env, check=False)
         for command in ((), ("tell", "tidy", "x"), ("backup",), ("install",)):
             out = self.index(*command, check=False)
             self.assertEqual(out.returncode, 1, command)
             self.assertIn("half combined", out.stderr)
-        self.assertIn("\n  personal/catalog.md\n", out.stderr)
+        self.assertIn("\n  catalog.md\n", out.stderr)
 
         lines = [x for x in self.catalog().splitlines() if not x.startswith(("<<<<<<<", "=======", ">>>>>>>"))]
         seen, kept = set(), []
@@ -303,12 +306,12 @@ class Failures(ProjectCase):
             if path is None or path not in seen:
                 kept.append(line)
             seen.add(path)
-        write(self.personal / "catalog.md", "\n".join(kept) + "\n")
+        write(self.data / "catalog.md", "\n".join(kept) + "\n")
         for command in re.findall(r"^  (git .* (?:add|commit) .*|'.*install.sh')$", out.stderr, re.M):
             run("sh", "-c", command, env=self.env)
         for repo in ("one/pack", "two/pack"):
             self.assertEqual(self.catalog().count(f"## {repo}\n"), 1)
-            self.assertTrue((self.personal / "repos" / repo / f"skills/{repo[:3]}/SKILL.md").exists(), repo)
+            self.assertTrue((self.data / "repos" / repo / f"skills/{repo[:3]}/SKILL.md").exists(), repo)
         self.assertTrue(self.is_on("plan"))
         self.assertEqual(self.git("rev-parse", "HEAD"), self.pushed())
         self.assertNotIn("last changes", self.index().stdout)
@@ -316,7 +319,7 @@ class Failures(ProjectCase):
     def test_git_in_the_middle_of_something_else(self):
         self.installed()
         self.tick("prose")
-        (self.project / ".git/rebase-merge").mkdir()
+        (self.data / ".git/rebase-merge").mkdir()
         self.assertIn("in the middle of something", self.tick(off=["prose"], check=False).stderr)
         self.assertTrue(self.is_on("prose"))
 

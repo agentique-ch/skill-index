@@ -13,10 +13,10 @@ class EndToEnd(ProjectCase):
 
         self.install()  # a second install keeps every choice
         self.assertEqual([self.is_on(n) for n in ("plan", "ask", "tidy")], [True, True, False])
-        self.assertIn("five tasks", (self.personal / "notes/plan.md").read_text())
+        self.assertIn("five tasks", (self.data / "notes/plan.md").read_text())
         for line in self.catalog().splitlines():
             if line.startswith("- [x]"):
-                self.assertTrue((self.personal / line.split("→ ")[-1]).exists(), line)
+                self.assertTrue((self.data / line.split("→ ")[-1]).exists(), line)
 
 
 if __name__ == "__main__":

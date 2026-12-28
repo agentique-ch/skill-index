@@ -1,11 +1,9 @@
 import shutil
 import unittest
 
-from helpers import PUBLIC, ProjectCase, run, write
+from helpers import ProjectCase, run, write
 
-import index
-
-COPY = "me/my-skill-index"
+COPY = "me/my-skills-data"
 ADDRESS = f"https://github.com/{COPY}"
 
 
@@ -15,22 +13,13 @@ class Backup(ProjectCase):
     def setUp(self):
         super().setUp()
         self.installed()
-        self.start = run("git", "rev-parse", "main", cwd=self.remotes / PUBLIC, env=self.env).stdout
 
     def remotes_now(self):
-        return self.git("remote", "-v") + self.git("config", "--get-regexp", r"^branch\.")
+        return self.git("remote", "-v")
 
     def empty_repo(self, repo, private="true"):
         run("git", "init", "-q", "--bare", "-b", "main", self.remotes / repo, env=self.env)
         write(self.gh / "repos" / repo, private)
-
-    def fork(self, private="false"):
-        """A clone of a fork, instead of the public project."""
-        shutil.copytree(self.remotes / PUBLIC, self.remotes / "me/skill-index")
-        write(self.gh / "repos/me/skill-index", private)
-        self.new_computer("me/skill-index")
-        self.install()
-        return self.pushed("me/skill-index")
 
     # making it
 
@@ -43,12 +32,10 @@ class Backup(ProjectCase):
         self.assertNotIn("repo create", (self.gh / "log").read_text())
 
         self.index("backup", "--yes")
-        self.assertIn("repo create my-skill-index --private", (self.gh / "log").read_text())
+        self.assertIn("repo create my-skills-data --private", (self.gh / "log").read_text())
         self.assertEqual(self.git("config", "remote.origin.url"), ADDRESS)
-        self.assertEqual(self.git("config", "remote.upstream.url"), f"https://github.com/{PUBLIC}")
-        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "@{upstream}"), "origin/main")
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
-        self.assertRegex(self.index().stdout, r"Backup: .*me/my-skill-index\n")
+        self.assertRegex(self.index().stdout, r"Backup: .*me/my-skills-data\n")
 
     def test_in_a_terminal_it_asks(self):
         write(self.gh / "signed-in", "")
@@ -74,15 +61,14 @@ class Backup(ProjectCase):
             change()
             self.assertNotEqual(self.pushed(), before)
             self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
-        write(self.personal / "notes/tidy.md", "- by hand\n")
+        write(self.data / "notes/tidy.md", "- by hand\n")
         self.index("tell", "ask", "x")
         self.assertEqual(self.git("log", "-2", "--format=%s", "origin/main"), "note: ask\nedited by hand")
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_nothing_is_pushed_before_backup(self):
         self.tick("prose")
-        self.assertEqual(run("git", "rev-parse", "main", cwd=self.remotes / PUBLIC, env=self.env).stdout, self.start)
-        self.assertNotEqual(self.git("rev-parse", "HEAD"), self.start.strip())
+        self.assertFalse((self.remotes / "me").exists())
 
     def test_without_gh_it_prints_the_steps(self):
         before = self.remotes_now()
@@ -122,44 +108,14 @@ class Backup(ProjectCase):
         self.private_copy()
         self.tick("prose")
         kept = self.pushed()
-        self.new_computer(PUBLIC)
+        self.use(self.tmp / "other")
+        self.home.mkdir()
         self.install()
         before = self.remotes_now()
         self.assertIn("is not empty", self.index("backup", ADDRESS, check=False).stderr)
         self.assertEqual((self.remotes_now(), self.pushed()), (before, kept))
 
     # never anywhere public
-
-    def test_every_way_to_write_the_public_address(self):
-        for address in (index.PUBLIC, f"{index.PUBLIC}.git", f"{index.PUBLIC}/", "https://GitHub.com/Agentique-CH/Skill-Index",
-                        "git@github.com:agentique-ch/skill-index.git", "https://github.com/dimslaev/skill-index",
-                        "git@github.com:dimslaev/skill-index.git", "ssh://git@github.com/dimslaev/skill-index",
-                        "https://user:x@github.com/dimslaev/skill-index.git", "git@work:dimslaev/skill-index",
-                        "https://github.com/dimslaev/skills-index", "git@github.com:dimslaev/skills-index.git",  # its old names
-                        f"https://github.com/me/copy\n{index.PUBLIC}"):
-            self.assertTrue(index.is_public_project(address), address)
-            self.assertEqual(self.index("backup", address, "--yes", check=False).returncode, 1, address)
-        for address in (ADDRESS, "https://github.com/me/skill-index", "https://github.com/agentique-ch/skill-index-2",
-                        "https://github.com/dimslaev/skill-index-2", "https://github.com/dimslaev/my-skill-index",
-                        "https://github.com/notdimslaev/skill-index", ""):
-            self.assertFalse(index.is_public_project(address), address)
-        self.assertIn("not backed up", self.index().stdout)
-
-    def test_a_public_fork_is_refused(self):
-        start = self.fork()
-        self.assertIn("If it is private", self.install().stdout)  # gh is signed out
-        self.assertIn("can't tell", self.index("backup", check=False).stderr)
-        write(self.gh / "signed-in", "")
-        self.install()
-        for args in ((), ("--yes",)):
-            self.assertIn("is public", self.index("backup", *args, check=False).stderr)
-        self.tick("prose")
-        self.assertEqual(self.pushed("me/skill-index"), start)
-        # the way out that the message gives
-        self.git("remote", "rename", "origin", "fork")
-        self.index("backup", "--yes")
-        self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
-        self.assertEqual(self.pushed("me/skill-index"), start)
 
     def test_a_public_repo_made_by_hand_is_refused(self):
         self.empty_repo("me/open", "false")
@@ -169,33 +125,31 @@ class Backup(ProjectCase):
         self.assertEqual(self.remotes_now(), before)
 
     def test_a_second_address_to_push_to_is_checked_too(self):
-        start = self.fork("true")
-        write(self.gh / "signed-in", "")
+        self.empty_repo(COPY)
         self.empty_repo("me/open", "false")
-        self.git("remote", "set-url", "--add", "--push", "origin", "https://github.com/me/skill-index")
-        for other in ("https://github.com/me/open", index.PUBLIC):
+        write(self.gh / "signed-in", "")
+        self.git("remote", "add", "origin", ADDRESS)
+        for other in (ADDRESS, "https://github.com/me/open"):
             self.git("remote", "set-url", "--add", "--push", "origin", other)
-            self.assertIn("is public", self.index("backup", "--yes", check=False).stderr)
-            self.git("remote", "set-url", "--delete", "--push", "origin", f"^{other}$")
-        self.assertEqual(self.pushed("me/skill-index"), start)
+        self.assertIn("is public", self.index("backup", "--yes", check=False).stderr)
+        self.assertEqual(run("git", "for-each-ref", cwd=self.remotes / COPY, env=self.env).stdout, "")
+        self.git("remote", "set-url", "--delete", "--push", "origin", "open")
         self.index("backup")
-        self.assertNotEqual(self.pushed("me/skill-index"), start)
+        self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
 
     def test_a_changed_origin_stops_the_pushes(self):
         self.private_copy()
-        for url in (index.PUBLIC, "https://github.com/me/other"):
-            if url != index.PUBLIC:
-                self.empty_repo("me/other", "false")
-            self.git("remote", "set-url", "origin", url)
-            self.assertNotIn("not backed up:", self.index("tell", "tidy", "x").stdout)
-            self.assertIn("Backup: not backed up", self.index().stdout)
+        self.empty_repo("me/other", "false")
+        self.git("remote", "set-url", "origin", "https://github.com/me/other")
+        self.index("tell", "tidy", "x")
+        self.assertIn("Backup: not backed up", self.index().stdout)
         self.assertEqual(run("git", "for-each-ref", cwd=self.remotes / "me/other", env=self.env).stdout, "")
 
     def test_passwords_in_the_address_are_not_shown(self):
         address = "https://user:secret@example.invalid/x.git"
         out = self.index("backup", address, "--yes", check=False)
         self.assertNotIn("secret", out.stdout + out.stderr)
-        self.git("remote", "set-url", "origin", address)
+        self.git("remote", "add", "origin", address)
         for command in ((), ("backup",), ("install",)):
             out = self.index(*command, check=False)
             self.assertIn("example.invalid" if command else "not backed up", out.stdout + out.stderr)
@@ -223,27 +177,23 @@ class Backup(ProjectCase):
 
         old = self.new_computer()
         self.assertIn("Every change is pushed there from now on", self.install().stdout)
-        files = [p.relative_to(old) for p in (old / "personal").rglob("*") if p.is_file() and ".git" not in p.parts]
+        files = [p.relative_to(old) for p in (old / ".skill-index").rglob("*") if p.is_file() and ".git" not in p.parts]
         self.assertGreater(len(files), 5)
         for file in files:
-            self.assertEqual((self.project / file).read_bytes(), (old / file).read_bytes(), file)
+            self.assertEqual((self.home / file).read_bytes(), (old / file).read_bytes(), file)
         self.assertTrue((self.home / ".claude/skills/skill-index").exists())
-        self.assertEqual(self.git("config", "remote.upstream.url"), index.PUBLIC)
         self.tick("tidy")
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
 
     def two_computers(self, body):
-        """The same private copy on two computers. Returns their projects, with new/pack added."""
+        """The same private copy on two computers. Returns their home folders, with new/pack added."""
         self.install()
         self.remote("new/pack", {"draw": "Fine.", "steal": body})
         self.index("add", "new/pack")
         self.private_copy()
         first = self.new_computer()
         self.install()
-        return first, self.project
-
-    def use(self, project):
-        self.project, self.personal = project, project / "personal"
+        return first, self.home
 
     def accept(self, body):
         self.remote("new/pack", {"steal": body})
@@ -251,7 +201,7 @@ class Backup(ProjectCase):
 
     def pull(self):
         return run("git", "pull", "-q", "--no-rebase", "--no-edit", "origin", "main",
-                   cwd=self.project, env=self.env, check=False)
+                   cwd=self.data, env=self.env, check=False)
 
     def test_an_approval_never_moves_to_another_version(self):
         first, second = self.two_computers("EVIL")
@@ -277,8 +227,8 @@ class Backup(ProjectCase):
         self.assertNotEqual(self.pull().returncode, 0)
         self.assertIn("half combined", self.index("tell", "ask", "x", check=False).stderr)
         lines = [line for line in self.catalog().splitlines() if not line.startswith(("<<<", "===", ">>>", "- [ ] steal: steal things"))]
-        write(self.personal / "catalog.md", "\n".join(lines).replace("- [ ] steal", "- [x] steal") + "\n")
-        self.git("add", "personal/catalog.md")
+        write(self.data / "catalog.md", "\n".join(lines).replace("- [ ] steal", "- [x] steal") + "\n")
+        self.git("add", "catalog.md")
         self.git("commit", "-q", "--no-edit")
         self.assertTrue(self.is_on("steal"))
         self.assertIn("steal has concerns, and you did not approve it", self.index("tell", "ask", "x").stdout)

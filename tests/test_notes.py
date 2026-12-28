@@ -15,7 +15,7 @@ class Notes(ProjectCase):
     def test_a_note_is_saved_and_added_to(self):
         self.index("tell", "tidy", "never touch tests")
         self.index("tell", "tidy", "ask", "before   deleting")
-        self.assertEqual((self.personal / "notes/tidy.md").read_text(),
+        self.assertEqual((self.data / "notes/tidy.md").read_text(),
                          "# My notes for tidy\n\n- never touch tests\n- ask before deleting\n")
         self.assertIn("tidy: tidy code. (has rules)", self.index().stdout)
         self.assertEqual(self.git("status", "--porcelain"), "")
@@ -31,15 +31,15 @@ class Notes(ProjectCase):
 
     def test_edit_opens_your_editor(self):
         self.edit('#!/bin/sh\n[ "$1" = --wait ] && echo "- by hand" >> "$2"\n')
-        self.assertEqual((self.personal / "notes/tidy.md").read_text(), "# My notes for tidy\n\n- by hand\n")
+        self.assertEqual((self.data / "notes/tidy.md").read_text(), "# My notes for tidy\n\n- by hand\n")
         self.assertEqual(self.git("log", "-1", "--format=%s"), "note: tidy")
         out = self.edit('#!/bin/sh\necho "half" >> "$2"\nexit 1\n')
         self.assertIn("were not changed", out.stderr)
-        self.assertNotIn("half", (self.personal / "notes/tidy.md").read_text())
+        self.assertNotIn("half", (self.data / "notes/tidy.md").read_text())
         self.edit('#!/bin/sh\necho "# My notes for tidy" > "$2"\n')
-        self.assertFalse((self.personal / "notes/tidy.md").exists())
+        self.assertFalse((self.data / "notes/tidy.md").exists())
         self.edit("#!/bin/sh\n")  # closed without writing anything
-        self.assertFalse((self.personal / "notes/tidy.md").exists())
+        self.assertFalse((self.data / "notes/tidy.md").exists())
         self.env["EDITOR"] = "no-such-editor"
         self.assertIn("Set EDITOR", self.person("edit", "tidy", types="").stderr)
         self.assertEqual(self.git("status", "--porcelain"), "")
@@ -67,12 +67,12 @@ class Notes(ProjectCase):
         write(self.bin / "code", '#!/bin/sh\necho "- saved" >> "$2"\necho ready\nsleep 20\n').chmod(0o755)
         code, out = self.press("edit", "tidy", key="\x03", at="ready")
         self.assertEqual(code, 0, out)
-        self.assertIn("- saved", (self.personal / "notes/tidy.md").read_text())
+        self.assertIn("- saved", (self.data / "notes/tidy.md").read_text())
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_the_skill_says_notes_are_read_after_and_win(self):
         text = (ROOT / "skill/SKILL.md").read_text()
-        self.assertLess(text.index("Read the file after the last"), text.index("personal/notes/<name>.md"))
+        self.assertLess(text.index("Read the file after the last"), text.index(".skill-index/notes/<name>.md"))
         self.assertIn("A note wins", text)
 
 if __name__ == "__main__":

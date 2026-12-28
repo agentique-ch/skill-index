@@ -1,7 +1,7 @@
 import shutil
 import unittest
 
-from helpers import ROOT, ProjectCase, write
+from helpers import ProjectCase, run, write
 
 
 class Upgrade(ProjectCase):
@@ -13,7 +13,7 @@ class Upgrade(ProjectCase):
         self.new = self.remote("good/tools", {"tidy": "Tidy up twice.", "ask": "Ask EVIL things.", "fresh": "New."})
 
     def tidy(self):
-        return (self.personal / "repos/good/tools/skills/tidy/SKILL.md").read_text()
+        return (self.data / "repos/good/tools/skills/tidy/SKILL.md").read_text()
 
     def test_shows_checks_and_changes_and_changes_nothing(self):
         disk, commit = self.snapshot(), self.git("rev-parse", "HEAD")
@@ -33,7 +33,7 @@ class Upgrade(ProjectCase):
         self.assertNotIn("checked", self.line("ask"))  # it is off, and changed
         self.assertIn("(checked 2026-12-25 by claude some-model", self.line("plan"))
         self.assertRegex(self.catalog(), r"- \[ \] fresh: not described yet")
-        self.assertIn("never touch tests", (self.personal / "notes/tidy.md").read_text())
+        self.assertIn("never touch tests", (self.data / "notes/tidy.md").read_text())
         self.assertIn("up to date", self.upgrade("good/tools", yes=False).stdout)
 
     def test_skills_the_author_removed_are_named_and_go(self):
@@ -115,22 +115,17 @@ class Itself(ProjectCase):
         super().setUp()
         self.installed()
 
-    def newer(self):
-        hook = (ROOT / "hooks/pre-push").read_text() + "# newer\n"
-        self.publish({"README.md": "# Newer\n", "hooks/pre-push": hook})
-        return hook
+    def newer(self, text="# Newer\n"):
+        self.publish({"README.md": text})
 
     def readme(self):
         return (self.project / "README.md").read_text()
 
     def test_it_starts_again_as_the_new_version(self):
-        for private in (False, True):
-            if private:
-                self.private_copy()
-            hook = self.newer() if not private else None
-            if private:
-                self.publish({"README.md": "# Newest\n"})
-            self.remote("good/tools", {"ask": f"Ask, {private}."})
+        self.private_copy()
+        for number in range(2):
+            self.newer(f"# Newer {number}\n")
+            self.remote("good/tools", {"ask": f"Ask, {number}."})
             self.index("tell", "tidy", "x")
             out = self.person("upgrade", types="y\ny")
             self.assertEqual(out.returncode, 0, out.stderr)
@@ -138,10 +133,8 @@ class Itself(ProjectCase):
             self.assertIn("Upgraded skill-index.", out.stdout)
             self.assertIn("Upgraded good/tools.", out.stdout)
             self.assertEqual(out.stdout.count("## skill-index"), 1)
-            self.assertEqual(self.readme(), "# Newest\n" if private else "# Newer\n")
-            if hook:
-                self.assertEqual((self.project / ".git/hooks/pre-push").read_text(), hook)
-            self.assertTrue((self.personal / "notes/tidy.md").exists())
+            self.assertEqual(self.readme(), f"# Newer {number}\n")
+            self.assertTrue((self.data / "notes/tidy.md").exists())
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
         self.assertIn("skill-index is up to date", self.upgrade().stdout)
 
@@ -161,9 +154,9 @@ class Itself(ProjectCase):
         self.assertIn("skill-index: it was not upgraded", out.stderr)
         self.assertIn("good/tools is up to date", out.stdout)
         self.assertEqual(self.readme(), "# Mine\n")
-        self.git("commit", "-qam", "mine")
-        self.assertIn("it was not upgraded", self.person("upgrade", types="y").stderr)  # now it is a conflict
-        self.assertEqual((self.readme(), self.git("status", "--porcelain")), ("# Mine\n", ""))
+        run("git", "commit", "-qam", "mine", cwd=self.project, env=self.env)
+        self.assertIn("it was not upgraded", self.person("upgrade", types="y").stderr)
+        self.assertEqual(self.readme(), "# Mine\n")
         self.index("tell", "tidy", "x")
 
     def test_one_repo_leaves_skill_index_alone(self):

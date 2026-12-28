@@ -8,10 +8,10 @@ class Remove(ProjectCase):
         self.installed()
         self.index("tell", "tidy", "never touch tests")
         self.assertIn("Removed good/tools", self.index("remove", "good/tools").stdout)
-        self.assertFalse((self.personal / "repos/good").exists())
+        self.assertFalse((self.data / "repos/good").exists())
         self.assertNotIn("good/tools", self.catalog())
-        self.assertTrue((self.personal / "notes/tidy.md").exists())
-        self.assertTrue((self.personal / "repos/fine/words/skills/prose/SKILL.md").exists())
+        self.assertTrue((self.data / "notes/tidy.md").exists())
+        self.assertTrue((self.data / "repos/fine/words/skills/prose/SKILL.md").exists())
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.install()  # installing again does not bring it back
         self.assertNotIn("good/tools", self.catalog())
@@ -22,11 +22,11 @@ class Remove(ProjectCase):
         new = self.remote("good/tools", {"tidy": "Newer."})
         self.index("add", "good/tools")
         self.assertIn(f"commit {new}", self.catalog())
-        self.assertIn("Newer.", (self.personal / "repos/good/tools/skills/tidy/SKILL.md").read_text())
+        self.assertIn("Newer.", (self.data / "repos/good/tools/skills/tidy/SKILL.md").read_text())
 
     def test_a_failed_remove_brings_back_a_clone_with_edits(self):
         self.installed()
-        edit = write(self.personal / "repos/good/tools/skills/tidy/mine.md", "my edit")
+        edit = write(self.data / "repos/good/tools/skills/tidy/mine.md", "my edit")
         repair = self.break_git('*" commit -q "*')
         self.assertEqual(self.index("remove", "good/tools", check=False).returncode, 1)
         repair()

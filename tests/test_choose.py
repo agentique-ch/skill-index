@@ -92,11 +92,11 @@ class Choose(ProjectCase):
         self.assertIn("ask: ask questions.", out)
         self.assertNotIn("[x]", out)
         self.assertIn("Nothing was changed", out)
-        self.assertFalse((self.personal / "notes/prose.md").exists())
+        self.assertFalse((self.data / "notes/prose.md").exists())
         # a space ticks nothing, a description is not searched, and Enter does nothing while no skill matches
         out = self.checklist("/tidy code\n\n\x1b/prose\n \n", "edit")
         self.assertIn("Your rules for prose:", out)
-        self.assertEqual((self.personal / "notes/prose.md").read_text(), "# My notes for prose\n\n- by hand\n")
+        self.assertEqual((self.data / "notes/prose.md").read_text(), "# My notes for prose\n\n- by hand\n")
         self.assertEqual(self.git("log", "-1", "--format=%s"), "note: prose")
         self.assertEqual(self.catalog(), before)
 
@@ -132,25 +132,25 @@ class Choose(ProjectCase):
     def test_unknown_and_ambiguous_names(self):
         self.assertIn("Did you mean: tidy", self.index("tell", "tidyy", "x", check=False).stderr)
         catalog = self.catalog().replace("- [ ] prose:", "- [ ] ask: other. [x] → repos/fine/words/skills/prose/SKILL.md\n- [ ] prose:")
-        write(self.personal / "catalog.md", catalog)
+        write(self.data / "catalog.md", catalog)
         out = self.index("tell", "ask", "x", check=False)
         self.assertEqual(out.returncode, 1)
         self.assertIn("good/tools/ask\n  fine/words/ask", out.stderr)
         self.tick("good/tools/ask")
 
     def test_refuses_files_changed_after_the_check(self):
-        skill(self.personal / "repos/fine/words/skills/prose", "prose", "Changed, not committed.")
+        skill(self.data / "repos/fine/words/skills/prose", "prose", "Changed, not committed.")
         self.assertIn("were changed", self.tick("prose", check=False).stderr)
 
     def test_a_skill_turned_on_by_hand_goes_off_when_nobody_approved_it(self):
         self.add("new/pack", {"steal": "EVIL"})
         self.tick("steal", check=False)
-        write(self.personal / "catalog.md", self.catalog().replace("- [ ] steal", "- [x] steal"))
+        write(self.data / "catalog.md", self.catalog().replace("- [ ] steal", "- [x] steal"))
         self.assertIn("steal has concerns, and you did not approve it", self.index("tell", "ask", "x").stdout)
         self.assertFalse(self.is_on("steal"))
 
     def test_hand_edits_get_their_own_commit(self):
-        with open(self.personal / "catalog.md", "a") as file:
+        with open(self.data / "catalog.md", "a") as file:
             file.write("\n")
         self.tick("prose")
         self.assertEqual(self.git("log", "-2", "--format=%s").splitlines(), ["on: prose", "edited by hand"])

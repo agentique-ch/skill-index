@@ -60,13 +60,6 @@ class Failures(ProjectCase):
         self.tick("prose")
         self.assertTrue((self.personal / "repos/fine/words/skills/prose/SKILL.md").exists())
 
-    def test_a_repo_that_is_not_trusted_is_never_downloaded(self):
-        self.installed()
-        shutil.rmtree(self.personal / "repos/fine")
-        write(self.personal / "authors.md", "- github.com/good\n")
-        self.assertIn("fine is not on your list", self.install(check=False).stdout)
-        self.assertFalse((self.personal / "repos/fine").exists())
-
     # a failed command changes nothing
 
     def test_a_failed_commit_leaves_no_change(self):
@@ -131,16 +124,6 @@ class Failures(ProjectCase):
         self.upgrade("good/tools")
         self.assertTrue(self.is_on("tidy"))
 
-    def test_a_repo_that_is_no_longer_trusted_is_not_updated(self):
-        self.installed()
-        new = self.remote("good/tools", {"tidy": "Second version."})
-        write(self.personal / "authors.md", "- github.com/fine\n")
-        self.assertIn("nothing was downloaded", self.upgrade("good/tools", yes=False, check=False).stderr)
-        out = self.upgrade().stdout
-        self.assertNotIn(new, self.catalog())
-        self.assertIn("The author of good/tools is no longer on your list", out)
-        self.assertIn("fine/words is up to date", out)
-
     def test_upgrade_goes_on_after_a_repo_that_is_gone(self):
         self.installed()
         (self.remotes / "good").rename(self.tmp / "gone")
@@ -164,11 +147,10 @@ class Failures(ProjectCase):
         before = self.snapshot()
         shutil.rmtree(self.home / ".freehand")
         for key in ("\x03", "\x04"):
-            for args, at in ((("add", "other/things"), "Add it?"), (("install",), "Do this?")):
-                code, out = self.press(*args, key=key, at=at)
-                self.assertEqual(code, 130, out)
-                self.assertIn("Stopped. Nothing more was changed.", out)
-                self.assertNotIn("Traceback", out)
+            code, out = self.press("install", key=key, at="Do this?")
+            self.assertEqual(code, 130, out)
+            self.assertIn("Stopped. Nothing more was changed.", out)
+            self.assertNotIn("Traceback", out)
         self.assertIn("Stopped.", self.tick("draw", interrupt="Which agent?", check=False).stderr)
         self.assertEqual({**before, **self.snapshot()}, before)
         self.assertFalse((self.home / ".freehand").exists())
@@ -205,7 +187,6 @@ class Failures(ProjectCase):
         self.remote("odd/pack", {"bad": "EVIL"}, {
             "x\u2028## odd/pack/bare\u2028z/SKILL.md": "---\nname: forged\n---\n",
             "z\x1b[3A\x1b[J/package.json": '{"scripts": {"install": "x"}}'})
-        self.trust("odd/pack")
         out = self.index("add", "odd/pack").stdout
         self.assertNotIn("\x1b", out + self.catalog())
         self.assertNotIn("forged", self.catalog())
@@ -219,7 +200,6 @@ class Failures(ProjectCase):
             "bare/HEAD": "ref: refs/heads/main\n", "bare/objects/.keep": "", "bare/refs/.keep": "",
             "bare/config": f'[core]\n\trepositoryformatversion = 0\n\tbare = true\n[remote "origin"]\n\turl = .\n'
                            f'\tuploadpack = "touch {proof} #"\n'})
-        self.trust("odd/pack")
         self.index("add", "odd/pack")
         self.upgrade(check=False)
         self.assertFalse(proof.exists())
@@ -230,7 +210,6 @@ class Failures(ProjectCase):
         (self.remotes / "loop/pack/a").symlink_to("b")
         (self.remotes / "loop/pack/b").symlink_to("a")
         self.remote("loop/pack", {})
-        self.trust("loop/pack")
         self.assertIn("Added loop/pack", self.index("add", "loop/pack").stdout)
 
     # backup
@@ -303,7 +282,6 @@ class Failures(ProjectCase):
         self.installed()
         for repo in ("one/pack", "two/pack"):
             self.remote(repo, {repo[:3]: "x"})
-            self.trust(repo)
         self.private_copy()
         first = self.new_computer()
         self.install()

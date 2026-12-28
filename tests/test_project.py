@@ -30,7 +30,6 @@ class OneRepo(ProjectCase):
 
         new = self.remote("good/tools", {"tidy": "Second version."})
         self.remote("new/pack", {"draw": "Fine."})
-        self.trust("new/pack")
         write(self.gh / "signed-in", "")
         self.tick("plan", off=["tidy"])
         self.upgrade("good/tools")
@@ -54,10 +53,10 @@ class OneRepo(ProjectCase):
         before = self.catalog()
         agent = self.bin / "claude"
         agent.unlink()
-        write(agent, f'#!/bin/sh\necho "- github.com/late/edit" >> "{self.personal}/authors.md"\nexit 1\n').chmod(0o755)
+        write(agent, f'#!/bin/sh\nmkdir -p "{self.personal}/notes"; echo "- late edit" >> "{self.personal}/notes/tidy.md"\nexit 1\n').chmod(0o755)
         self.break_git('*" -m check: "*')
         self.assertEqual(self.tick("draw", check=False).returncode, 1)
-        self.assertIn("late/edit", (self.personal / "authors.md").read_text())
+        self.assertIn("late edit", (self.personal / "notes/tidy.md").read_text())
         self.assertEqual(self.catalog(), before)
 
     def test_only_the_projects_own_git_repo_counts(self):

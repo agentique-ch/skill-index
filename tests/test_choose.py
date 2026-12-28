@@ -76,10 +76,10 @@ class Choose(ProjectCase):
 
     def test_adding_a_repo_opens_a_list_of_only_its_skills(self):
         self.remote("new/pack", {"draw": "Sketch."})
-        out = self.checklist(" \n", "add", "new/pack", says=[("Add it?", "y")])
+        out = self.checklist(" \n", "add", "new/pack")
         self.assertIn("Skills: 0 of 1 on", out)
         self.assertEqual([self.is_on(n) for n in ("draw", "tidy")], [True, True])
-        self.assertIn("None was turned on", self.checklist("q", "add", "other/pack", says=[("Add it?", "y")])
+        self.assertIn("None was turned on", self.checklist("q", "add", "other/pack")
                       if self.remote("other/pack", {"x": "x"}) else "")
 
     def test_edit_without_a_name_opens_a_list_first(self):
@@ -150,8 +150,8 @@ class Choose(ProjectCase):
         self.assertFalse(self.is_on("steal"))
 
     def test_hand_edits_get_their_own_commit(self):
-        with open(self.personal / "authors.md", "a") as file:
-            file.write("- github.com/new/repo\n")
+        with open(self.personal / "catalog.md", "a") as file:
+            file.write("\n")
         self.tick("prose")
         self.assertEqual(self.git("log", "-2", "--format=%s").splitlines(), ["on: prose", "edited by hand"])
 

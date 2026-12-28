@@ -70,11 +70,11 @@ The scan reports:
 - Changes to agent settings, permissions, hooks or MCP servers.
 - Behaviour the skill's description doesn't mention.
 
-Repos from authors who are not on [your trusted list](authors.default.md) are added only after you confirm.
+Adding a repo means you trust its author, so `add` doesn't ask. Its skills stay off until you turn them on.
 
 ## Backup
 
-Stores your catalog, rules and trusted authors in a private GitHub repo.
+Stores your catalog and rules in a private GitHub repo.
 
 1. **Back up.** Run `skill-index backup` once. Every later change is pushed automatically.
 2. **Restore.** On a new computer, clone your private repo instead of this one, and run its `./install.sh`.

@@ -24,7 +24,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 PERSONAL = ROOT / "personal"
 CATALOG = PERSONAL / "catalog.md"
-AUTHORS = PERSONAL / "authors.md"
 REPOS = PERSONAL / "repos"
 REMOVED = REPOS / ".removed"
 PUBLIC = "https://github.com/agentique-ch/skill-index"
@@ -32,7 +31,6 @@ COPY = "my-skill-index"
 UPGRADED = "SKILL_INDEX_UPGRADED"  # tells the new version that it was just started by the old one
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 REPO = re.compile(r"(?:https://)?(?:github\.com/)?([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*?)(?:\.git)?/?")
-AUTHOR = re.compile(r"- (?:https://)?github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/?")
 JUNK = {".DS_Store", "__pycache__"}
 # A repo's .gitattributes or the user's Git settings must not hide a change.
 DIFF = ("diff", "--text", "--no-ext-diff", "--no-textconv", "--no-color")
@@ -52,10 +50,10 @@ def script():
 SCRIPT = script()
 
 
-def need_person(command, why=""):
+def need_person(command):
     """Stop unless a person can answer in a terminal. No flag or environment variable replaces their answer."""
     if not sys.stdin.isatty():
-        raise Stop(f"{why}Nothing was changed. This asks questions that only the user can answer, in their own terminal:\n"
+        raise Stop(f"Nothing was changed. This asks questions that only the user can answer, in their own terminal:\n"
                    f"  {SCRIPT} {command}".rstrip())
 
 
@@ -506,7 +504,7 @@ def check_project():
                    f"  git clone {PUBLIC}\n{problem}") from problem
     if (PERSONAL / ".git").exists():
         raise Stop(f"{PERSONAL} is from an older version, which kept it as a separate Git repo. Move that folder away, "
-                   "run install.sh, then copy your notes/ and authors.md back.")
+                   "run install.sh, then copy your notes/ back.")
     if any((state / name).exists() for name in ("rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD")):
         raise Stop(f"Git is in the middle of something in {ROOT}, so nothing was changed. `git status` there says what.")
     if not (state / "MERGE_HEAD").exists():
@@ -610,8 +608,7 @@ def changed_files(path):
 
 
 def fetch(repo, path, version="HEAD"):
-    """Download one version of a trusted repo into a clone. The ref keeps it there, so it is not downloaded twice."""
-    must_trust(repo)
+    """Download one version of a repo into a clone. The ref keeps it there, so it is not downloaded twice."""
     git("fetch", "-q", "--depth", "1", f"https://github.com/{repo}", version, cwd=path)
     sha = git("rev-parse", "FETCH_HEAD", cwd=path)
     git("update-ref", f"refs/skill-index/{sha}", sha, cwd=path)
@@ -807,8 +804,8 @@ def cmd_backup(args):
               f"2. Run: {SCRIPT} backup https://github.com/YOU/{COPY}.git --yes")
         return
     if not args.address and not args.yes:
-        print(f"This creates a private GitHub repo called {COPY}: a copy of this project with your list of skills, notes "
-              "and trusted authors. Every change is pushed to it.")
+        print(f"This creates a private GitHub repo called {COPY}: a copy of this project with your list of skills "
+              "and notes. Every change is pushed to it.")
         if not sys.stdin.isatty():
             print(f"If the user says yes, run: {SCRIPT} backup --yes")
             return
@@ -947,8 +944,6 @@ def cmd_install(args):
         shutil.copy(ROOT / "catalog.default.md", CATALOG)
     check_approvals()
     _, sections = load()
-    if not AUTHORS.exists():
-        shutil.copy(ROOT / "authors.default.md", AUTHORS)
     commit("edited by hand" if git("log", "-1", "--format=%h", "--", "personal", check=False) else "install")
     missing = match_repos(sections)
     check_approvals()  # again, now that every repo is here
@@ -1024,35 +1019,6 @@ def repo_name(text):
     return match[1]
 
 
-def trusted(repo):
-    """Is the author, the GitHub account that owns the repo, in authors.md?"""
-    lines = AUTHORS.read_text().splitlines() if AUTHORS.exists() else []
-    authors = [match[1].lower() for match in map(AUTHOR.fullmatch, map(str.strip, lines)) if match]
-    return repo.split("/")[0].lower() in authors
-
-
-def must_trust(repo):
-    if not trusted(repo):
-        author = repo.split("/")[0]
-        raise Stop(f"{author} is not on your list of trusted authors, so nothing was downloaded. To trust "
-                   f"them again, add this line to {AUTHORS}:\n- github.com/{author}")
-
-
-def ask_trust(repo):
-    """Ask about an author who is not on the list, before anything is downloaded. A yes puts them on it."""
-    if trusted(repo):
-        return
-    author = repo.split("/")[0]
-    question = (f"{author} is not on your list of trusted authors. Are you sure you want to add {repo}?\n"
-                f"Check that you trust this author: https://github.com/{repo}\nFake repos copy familiar names.\n")
-    need_person(f"add {repo}", question)
-    print(question, end="")
-    if not said_yes("Add it?"):
-        raise Stop("Nothing was downloaded.")
-    text = AUTHORS.read_text().rstrip("\n") if AUTHORS.exists() else "# Authors I trust\n"
-    put(AUTHORS, f"{text}\n- github.com/{author}\n")
-
-
 def find_section(sections, repo):
     for section in sections:
         if section.repo.lower() == repo.lower():
@@ -1101,7 +1067,6 @@ def cmd_add(args):
     repo = repo_name(args.repo)
     if any(s.repo.lower() == repo.lower() for s in sections):
         raise Stop(f"{repo} is already added. To get its newest version, use `upgrade`.")
-    ask_trust(repo)
     section = Section(repo)
     try:
         read_version(section, place(repo), REPOS / repo)
@@ -1240,11 +1205,6 @@ def cmd_upgrade(args):
             failed.append(f"skill-index: {problem}")
     head, sections = load()
     for section in [find_section(sections, repo_name(args.repo))] if args.repo else list(sections):
-        if args.repo:
-            must_trust(section.repo)
-        elif not trusted(section.repo):
-            print(f"! The author of {section.repo} is no longer on your list, so it was skipped.")
-            continue
         try:
             place(section.repo, section.commit)
             sha = fetch(section.repo, REPOS / section.repo)
@@ -1558,10 +1518,9 @@ ABOUT = """Manage the skills that your coding agents can use. A skill is checked
 its files were checked before."""
 MORE = f"""Changes to these files by hand are saved too, by the next command that changes something:
   {CATALOG}  a skill's line: what it does, when to use it
-  {AUTHORS}  the authors you trust
   {PERSONAL / 'notes'}/  your rules for each skill, which win over the skill
 
-Agents: `tell`, `remove`, and `add` for a trusted author ask nothing, so you can run them when the user asks.
+Agents: `tell`, `add` and `remove` ask nothing, so you can run them when the user asks.
 `pick` prints all skills when it is not run in a terminal.
 Everything else is answered by the user in their own terminal. Give them the command to run, and never answer for them."""
 
@@ -1586,7 +1545,7 @@ def main(argv=None):
             (["skill"], skill), (["text"], {"nargs": "+", "metavar": "rule", "help": "such as: keep my comments"}))
     command("edit", cmd_edit, "code-simplification", "change or delete your rules in your editor. Without a name, choose from a list",
             (["skill"], {"nargs": "?", **skill}))
-    command("add", cmd_add, "addyosmani/agent-skills", "add a repo, then pick its skills. Asks if you trust a new author",
+    command("add", cmd_add, "addyosmani/agent-skills", "add a repo, then pick its skills. Only add authors you trust",
             (["repo"], {"help": "owner/name"}))
     command("remove", cmd_remove, "addyosmani/agent-skills", "remove a repo, but keep your rules",
             (["repo"], {"help": "owner/name"}))

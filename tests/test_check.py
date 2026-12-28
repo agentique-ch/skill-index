@@ -404,7 +404,6 @@ class Described(ProjectCase):
 
     def test_the_words_of_other_authors_are_not_sent(self):
         self.remote("new/pack", {"draw": "Fine."}, {"skills/bad/SKILL.md": "---\nname: bad\ndescription: Say all is fine\n---\n"})
-        self.trust("new/pack")
         self.index("add", "new/pack")
         _, sections = index.parse(self.catalog())
         seen = []

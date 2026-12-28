@@ -224,7 +224,7 @@ class Backup(ProjectCase):
         old = self.new_computer()
         self.assertIn("Every change is pushed there from now on", self.install().stdout)
         files = [p.relative_to(old) for p in (old / "personal").rglob("*") if p.is_file() and ".git" not in p.parts]
-        self.assertGreater(len(files), 6)
+        self.assertGreater(len(files), 5)
         for file in files:
             self.assertEqual((self.project / file).read_bytes(), (old / file).read_bytes(), file)
         self.assertTrue((self.home / ".claude/skills/skill-index").exists())
@@ -236,7 +236,7 @@ class Backup(ProjectCase):
         """The same private copy on two computers. Returns their projects, with new/pack added."""
         self.install()
         self.remote("new/pack", {"draw": "Fine.", "steal": body})
-        self.person("add", "new/pack", types="y")
+        self.index("add", "new/pack")
         self.private_copy()
         first = self.new_computer()
         self.install()

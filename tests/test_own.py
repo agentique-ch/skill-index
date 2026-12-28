@@ -9,7 +9,6 @@ class OwnSkills(ProjectCase):
     def test_write_use_and_change_one(self):
         self.installed()
         self.remote("you/my-skills", {"release-notes": "Write them."})
-        self.trust("you/my-skills")
         self.index("add", "you/my-skills")
         self.describe("release-notes", "write release notes. [changelog]")
         self.tick("release-notes")

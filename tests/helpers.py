@@ -124,7 +124,7 @@ class ProjectCase(TempCase):
             return f"(checked 2026-12-25 by claude some-model: nothing found, files {files}) → repos/{repo}/skills/{name}/SKILL.md"
         files = {name: (ROOT / name).read_text() for name in ("index.py", "install.sh", ".gitignore", "skill/SKILL.md", "security-check.md", "describe.md", "hooks/pre-push")}
         self.publish({**files, "README.md": "# The project\n",
-                      "authors.default.md": "# Authors I trust\n\n- github.com/good\n- github.com/fine\n", "catalog.default.md": f"""# Skills
+                      "catalog.default.md": f"""# Skills
 
 ## good/tools
 commit {good}
@@ -178,10 +178,6 @@ commit {words}
 
     def pushed(self, repo="me/my-skill-index"):
         return run("git", "rev-parse", "main", cwd=self.remotes / repo, env=self.env).stdout.strip()
-
-    def trust(self, repo):
-        with open(self.personal / "authors.md", "a") as file:
-            file.write(f"- github.com/{repo.split('/')[0]}\n")
 
     def remote(self, repo, skills, extra=None):
         """Create a repo, or commit a new version of it. Returns the commit."""
@@ -247,9 +243,8 @@ commit {words}
         return fake.unlink
 
     def add(self, repo, skills, extra=None):
-        """Add a repo with these skills, from an author who is trusted. Returns the commit."""
+        """Add a repo with these skills, and return the commit."""
         sha = self.remote(repo, skills, extra)
-        self.trust(repo)
         self.index("add", repo)
         return sha
 

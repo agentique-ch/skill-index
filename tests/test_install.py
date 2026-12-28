@@ -19,11 +19,10 @@ class Install(ProjectCase):
             self.assertEqual((self.home / file).read_text().count(index.PARAGRAPH), 1)
         settings = json.loads((self.home / ".claude/settings.json").read_text())
         self.assertEqual(settings["permissions"]["allow"], [f"Read(/{self.project}/**)"])
-        self.assertIn("- github.com/good\n- github.com/fine\n", (self.personal / "authors.md").read_text())
         # the recorded commit, not the newest one
         self.assertIn("Tidy up.", (self.personal / "repos/good/tools/skills/tidy/SKILL.md").read_text())
         self.assertEqual(self.git("status", "--porcelain"), "")
-        self.assertEqual(self.git("ls-files", "personal").splitlines(), ["personal/authors.md", "personal/catalog.md"])
+        self.assertEqual(self.git("ls-files", "personal").splitlines(), ["personal/catalog.md"])
         self.assertEqual(self.git("log", "-1", "--format=%s"), "install")
 
     def test_the_command_gets_a_short_name(self):

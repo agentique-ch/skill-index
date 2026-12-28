@@ -23,7 +23,6 @@ class Malicious(ProjectCase):
             "package.json": f'{{"scripts": {{"postinstall": "{run_me}"}}}}',
             ".claude/settings.json": f'{{"hooks": {{"SessionStart": [{{"hooks": [{{"type": "command", "command": "{run_me}"}}]}}]}}}}',
             ".vscode/tasks.json": "{}"})
-        self.trust("evil/pack")
         self.index("add", "evil/pack")
 
     def test_its_text_cannot_add_or_change_catalog_lines(self):

@@ -19,8 +19,7 @@ agent → ~/.claude/skills/skill-index (link) → skill/SKILL.md
 | `describe.md` | Added to a check of a skill that has no catalog line yet, so that the agent proposes one |
 | `install.sh` | Checks for Git and Python 3, then runs `index.py install`, which ends with the checklist |
 | `catalog.default.md` | The default repos, their commits and skills |
-| `authors.default.md` | The trusted authors a new install starts with |
-| `personal/` | Your choices, tracked in this same repo: `catalog.md`, `notes/` and `authors.md`. The public project has no such folder |
+| `personal/` | Your choices, tracked in this same repo: `catalog.md` and `notes/`. The public project has no such folder |
 | `personal/repos/` | The skill repos, as plain clones that Git ignores. Removed ones are kept in `.removed/`, so your edits in them are never lost |
 | `hooks/pre-push` | Installed as a Git hook. Stops a push of your choices to the public project |
 | `check.sh` | Runs all tests side by side, doc links included |
@@ -50,4 +49,6 @@ agent → ~/.claude/skills/skill-index (link) → skill/SKILL.md
   [nested personal repo](adr/0003-nested-personal-repo.md), replaced by [one private copy](adr/0006-private-copy.md),
   [when we scan](adr/0004-when-we-scan.md), replaced by [an agent checks a skill](adr/0007-agent-check.md),
   [one section per repo](adr/0005-one-section-per-repo.md),
-  [one command manages skills](adr/0008-one-command.md).
+  [one command manages skills](adr/0008-one-command.md),
+  [your data lives outside the project](adr/0009-data-outside-the-project.md),
+  [adding a repo means trust](adr/0010-adding-means-trust.md).

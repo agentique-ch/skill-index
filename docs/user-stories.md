@@ -27,7 +27,7 @@ What users can do. These are the guideline for this project.
 
 ## Stay safe
 
-- I can only add repos from authors I trust, and I control that list.
+- Adding a repo means I trust its author. Its skills stay off until I turn them on.
 - I can see what the security check found before a skill is turned on.
 - I make the final call on any security issue, never my agent.
 

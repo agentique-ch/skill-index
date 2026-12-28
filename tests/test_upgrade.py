@@ -15,12 +15,12 @@ class Upgrade(World):
         return self.remote("good/tools", {"tidy": "Tidy up twice.", "ask": "Ask EVIL things.", "fresh": "New."})
 
     def test_a_no_changes_nothing_and_keeps_the_check(self):
-        self.change()
+        old = re.search(r"## good/tools\ncommit (\w+)", self.catalog())[1]
+        new = self.change()
         before = self.snapshot("checks.json")
         out = self.upgrade(yes=False).stdout
-        for part in ("tidy: nothing found", "New skills: fresh", "+Tidy up twice.", "-Tidy up.", "You can't go back", "Kept the old version"):
+        for part in ("tidy: nothing found", "New skills: fresh", f"https://github.com/good/tools/compare/{old}...{new}\n", "You can't go back", "Kept the old version"):
             self.assertIn(part, out)
-        self.assertLess(out.index("tidy: nothing found"), out.index("+Tidy up twice."))
         self.assertEqual(self.snapshot("checks.json"), before)
         self.assert_saved()
         self.remove_agents()
@@ -81,34 +81,12 @@ class Upgrade(World):
         self.remote("fine/words", {"extra": "New."})
         self.upgrade("fine/words", check=True)  # nothing to check, so no agent is needed
 
-    def test_changes_in_files_that_skills_use_elsewhere_are_shown(self):
-        shared = {"skills/shared.md": "One.", "rules/a.md": "One.", "rules/b.md": "One.", "README.md": "One."}
-        self.add("new/pack", {"draw": "NEARBY", "paint": "Follow `../../rules/a.md`. See README.md.", "off": "Use ../../rules/b.md"}, shared)
-        self.tick("draw", "paint")  # the check of draw says it uses ../shared.md
-        self.remote("new/pack", {}, {name: "A harmful line." for name in shared})
-        out = self.upgrade("new/pack", yes=False).stdout
-        self.assertIn("Changes in skills that are on:\nnone\n", out)
-        _, _, outside = out.partition("No check reads them:\n")
-        self.assertTrue(outside.startswith("  rules/a.md, used by paint\n  skills/shared.md, used by draw\n"), outside)
-        self.assertEqual(outside.count("+A harmful line."), 2)
-
-    def test_a_repo_or_setting_cannot_hide_a_change(self):
-        self.remote("good/tools", {}, {".gitattributes": "*.md -diff\n"})
-        self.upgrade(check=True)
-        self.remote("good/tools", {"tidy": "A harmful line."})
-        run("git", "config", "--global", "diff.external", "true")
-        out = self.upgrade(yes=False).stdout
-        self.assertIn("+A harmful line.", out)
-        self.assertIn("+A harmful line.", run("sh", "-c", re.search(r"Every change: (.*)", out)[1]).stdout)
-
-    def test_a_skill_that_moves_is_shown(self):
+    def test_a_skill_that_only_moves_needs_no_check(self):
         shutil.move(self.remotes / "good/tools/skills/tidy", self.remotes / "good/tools/extra-tidy")
         self.remote("good/tools", {})
-        self.assertNotIn("Which agent?", self.upgrade().stdout)  # the same files elsewhere were checked
-        self.remote("good/tools", {"tidy": "Something else entirely."})
-        out = self.upgrade(yes=False).stdout.split("Changes in skills that are on:")[1]
-        self.assertIn("tidy moved from extra-tidy to skills/tidy", out)
-        self.assertIn("+Something else entirely.", out)
+        self.assertNotIn("Which agent?", self.upgrade(check=True).stdout)  # the same files elsewhere were checked
+        self.assertEqual(self.on(), ["tidy"])
+        self.assertIn("→ repos/good/tools/extra-tidy/SKILL.md", self.line("tidy"))
 
 
 class Itself(World):

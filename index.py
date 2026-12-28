@@ -33,8 +33,6 @@ UPGRADED = "SKILL_INDEX_UPGRADED"  # tells the new version that it was just star
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 REPO = re.compile(r"(?:https://)?(?:github\.com/)?([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*?)(?:\.git)?/?")
 JUNK = {".DS_Store", "__pycache__"}
-# A repo's .gitattributes or the user's Git settings must not hide a change.
-DIFF = ("diff", "--text", "--no-ext-diff", "--no-textconv", "--no-color")
 
 
 class Stop(Exception):
@@ -1142,26 +1140,6 @@ def cmd_remove(args):
     print(f"Removed {section.repo}. Your rules for its skills are kept.")
 
 
-def used_outside(section, shown, sha):
-    """Changed files that no check reads, but that a skill that is on uses: {file: [skills]}. A skill uses a file if its
-    check said so, or if one of its own files has the path."""
-    path, found = REPOS / section.repo, {}
-    on = [(skill, shown.folder(skill)) for skill in shown.skills if skill.on]
-    changed = [name for name in git("diff", "--name-only", "--no-renames", "-z", section.commit, sha, cwd=path).split("\0")
-               if name and not any(folder == "." or name.startswith(f"{folder}/") for _, folder in on)]
-    for skill, folder in on if changed else []:
-        text = git("grep", "-h", "-a", "-e", "", sha, "--", folder, cwd=path, check=False)
-        reports = [line for some in (section, shown) for s in some.skills if s.name == skill.name and s.check
-                   for line in s.check.report]
-        said = {os.path.normpath(where) for line in reports if line.startswith("not checked: ")
-                for where in (line[13:], os.path.join(folder, line[13:]))}
-        for name in changed:
-            if (os.path.relpath(name, folder) in text or "/" in name and name in text
-                    or any(name == where or name.startswith(f"{where}/") for where in said)):
-                found.setdefault(name, []).append(skill.name)
-    return dict(sorted(found.items()))
-
-
 def show_update(section, sha, agent):
     """Check and show a version. Returns the section at that version, and the agent that was picked, so the user is
     asked once."""
@@ -1179,27 +1157,11 @@ def show_update(section, sha, agent):
         if skill.on and skill.check and skill.files != before[skill.name]:
             print(told(skill))
 
-    old, new = ({s.name: some.folder(s) for s in some.skills} for some in (section, shown))
-    for title, found in (("New skills", set(new) - set(old)), ("Removed skills", set(old) - set(new))):
+    old, new = ({s.name for s in some.skills} for some in (section, shown))
+    for title, found in (("New skills", new - old), ("Removed skills", old - new)):
         if found:
             print(f"{title}: {', '.join(sorted(found))}")
-    print("\nAll changed files:\n" + safe(git(*DIFF, "--stat=100", section.commit, sha, cwd=path), "\n\t"))
-    changes = []
-    for skill in (s for s in section.skills if s.on):
-        before = old[skill.name]
-        after = new.get(skill.name, before)
-        if after == before:
-            changes.append(git(*DIFF, section.commit, sha, "--", before, cwd=path))
-        else:
-            trees = [f"{c}:{'' if f == '.' else f}" for c, f in ((section.commit, before), (sha, after))]
-            changes.append(f"! {skill.name} moved from {before} to {after}\n" + git(*DIFF, *trees, cwd=path))
-    print("\nChanges in skills that are on:\n" + (safe("\n".join(filter(None, changes)), "\n\t") or "none"))
-    outside = used_outside(section, shown, sha)
-    if outside:
-        print("\nChanges in other files that these skills use. No check reads them:\n"
-              + safe("\n".join(f"  {name}, used by {', '.join(names)}" for name, names in outside.items()) + "\n"
-                     + git(*DIFF, section.commit, sha, "--", *(f":(literal){name}" for name in outside), cwd=path), "\n\t"))
-    print(f"\nNothing has changed yet. Every change: git -C '{path}' {' '.join(DIFF)} {section.commit[:12]} {sha[:12]}")
+    print(f"What changed: https://github.com/{section.repo}/compare/{section.commit}...{sha}\nNothing has changed yet.")
     return shown, agent
 
 

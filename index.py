@@ -683,6 +683,7 @@ def check_approvals():
     head, sections = load()
     if turn_off_refused(sections):
         save(head, sections)
+        commit("check: what is on")
 
 
 def put_back():
@@ -988,7 +989,6 @@ def set_up(yes):
 def cmd_install(args):
     missing = match_repos(load()[1])
     check_approvals()  # again, now that every repo is here
-    commit("check: what is on")
     set_up(args.yes)
     origin = pushes_to()
     if not origin:
@@ -1615,8 +1615,9 @@ def main(argv=None):
         if args.command == "install":
             prepare(args.address)
         check_data()
-        check_approvals()  # also stops here if the catalog can't be read, so that is never committed
+        load()  # stops here if the catalog can't be read, so that is never committed
         commit("edited by hand")  # keep it out of this command's own commit
+        check_approvals()
         before, problem = git("rev-parse", "-q", "--verify", "HEAD", check=False), None
         try:
             args.run(args)

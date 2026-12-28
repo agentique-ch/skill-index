@@ -14,7 +14,7 @@ class Checks(World):
     def test_adding_checks_nothing_and_turning_on_does(self):
         self.add("new/pack", {"draw": "Fine. NEARBY", "steal": "EVIL"})
         self.assertEqual(self.calls(), [])
-        self.assertIn("draw: nothing found\n  Does draw.\n  not checked: ../shared.md", self.tick("draw").stdout)
+        self.assertIn("draw: nothing found\n  not checked: ../shared.md", self.tick("draw").stdout)
         self.assertEqual((self.checked(), self.on()), (["draw"], ["tidy", "draw"]))
         check = self.check("draw")
         self.assertEqual([check[key] for key in ("skill", "agent", "model", "outcome", "approved")],
@@ -80,7 +80,7 @@ class Checks(World):
         self.assertIn("tidy: tidy code. (not checked)", self.cli().stdout)
         self.tick(off=["tidy"])
         self.assertEqual(self.calls(), [])
-        self.assertIn("tidy: nothing found\n  Does tidy.", self.tick("tidy").stdout)
+        self.assertIn("tidy: nothing found\n", self.tick("tidy").stdout)
         self.assertEqual((self.on(), self.check("tidy")["model"]), (["tidy"], "fake-model"))
 
     def test_a_skill_that_is_on_is_tied_to_its_files(self):

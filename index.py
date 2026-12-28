@@ -476,8 +476,10 @@ def run_checks(agent, todo, sections=()):
 
 def told(skill):
     """What the check of a skill found, for the user."""
-    check, lines = skill.check, [re.sub(r"^(summary|concern|why it failed): ", "", line) for line in skill.check.report
-                    if not (skill.described and line.startswith(PROPOSALS))]
+    check = skill.check
+    hidden = ((PROPOSALS,) if skill.described else ()) + (("summary: ",) if check.outcome == CLEAN else ())
+    lines = [re.sub(r"^(summary|concern|why it failed): ", "", line) for line in check.report
+             if not any(line.startswith(start) for start in hidden)]
     what = {CLEAN: "nothing found", CONCERNS: "the check has concerns", FAILED: "the check failed"}[check.outcome]
     color, mark = {CLEAN: ("green", "✓"), CONCERNS: ("yellow", "!"), FAILED: ("red", "✗")}[check.outcome]
     head = paint(color, f"{mark} {skill.name}: {what}{', and you approved it' if check.approved else ''}")

@@ -319,9 +319,9 @@ def read_files(folder, files, path):
 def make_prompt(name, files, catalog=None):
     """(prompt, code). With a catalog, {name: text}, it also asks for the skill's catalog line. The code comes last, so an agent that can repeat it got everything. The files can't know it."""
     mark, code = secrets.token_hex(8), secrets.token_hex(8)
-    parts = [(ROOT / "security-check.md").read_text()]
+    parts = [(ROOT / "prompts/security-check.md").read_text()]
     if catalog is not None:
-        parts += [(ROOT / "describe.md").read_text(), f"===== {mark} the catalog =====\n"
+        parts += [(ROOT / "prompts/describe.md").read_text(), f"===== {mark} the catalog =====\n"
                   + "\n".join(f"{other}: {text}" if text else other for other, text in catalog.items())]
     parts.append(f"# The skill: {name}")
     for file, text in files:

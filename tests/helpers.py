@@ -27,7 +27,7 @@ import index  # noqa: E402
 
 PUBLIC = "agentique-ch/skill-index"
 GIT = subprocess.run(["git", "--exec-path"], capture_output=True, text=True).stdout.strip()  # past the slow start of Apple's wrapper
-PROJECT = ("index.py", "install.sh", ".gitignore", "skill/SKILL.md", "security-check.md", "describe.md")
+PROJECT = ("index.py", "install.sh", ".gitignore", "skill/SKILL.md", "prompts/security-check.md", "prompts/describe.md")
 FAKE_GH = """#!/bin/sh
 # Stands in for GitHub. GH holds: signed-in, and whether repos/<owner>/<repo> is private.
 echo "$@" >> "$GH/log"

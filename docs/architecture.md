@@ -15,8 +15,8 @@ agent → ~/.claude/skills/skill-index (link) → skill/SKILL.md
 |---|---|
 | `skill/SKILL.md` | Tells the agent how to find and load skills. Read on every task, so keep it short |
 | `index.py` | The `skill-index` command, linked in `~/.local/bin`. Makes every change in `~/.skill-index/`, commits it, and pushes if there is a backup. Its `--help` is the only description of how to manage skills. Needs no extra Python packages |
-| `security-check.md` | What the checking agent is told to look for in a skill |
-| `describe.md` | Added to a check of a skill that has no catalog line yet, so that the agent proposes one |
+| `prompts/security-check.md` | What the checking agent is told to look for in a skill |
+| `prompts/describe.md` | Added to a check of a skill that has no catalog line yet, so that the agent proposes one |
 | `install.sh` | Checks for Git and Python 3, then runs `index.py install`, which ends with the checklist |
 | `catalog.default.md` | The default repos, their commits and skills |
 | `~/.skill-index/` | Your data, a Git repo of its own: `catalog.md`, `checks.json` and `notes/` |

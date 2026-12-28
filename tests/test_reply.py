@@ -42,10 +42,10 @@ class Reply(unittest.TestCase):
             self.assertEqual(index.read_checks(), checks)
 
     def test_the_shipped_prompts_ask_for_what_is_read(self):
-        text = (ROOT / "security-check.md").read_text()
+        text = (ROOT / "prompts/security-check.md").read_text()
         example = text[text.index("{"):text.rindex("}") + 1]
         self.assertEqual(index.read_reply(example, json.loads(example)["end"])[0], index.CONCERNS)
-        text = (ROOT / "describe.md").read_text()
+        text = (ROOT / "prompts/describe.md").read_text()
         example = json.loads("{" + text[text.index('"catalog": {'):text.rindex("}") + 1] + "}")
         self.assertEqual(len(index.read_line(example["catalog"], {})), 1)
 

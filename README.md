@@ -16,12 +16,12 @@
 
 <table>
   <tr>
-    <td width="50%" valign="top"><b>One install, every agent</b><br>Claude Code, OpenCode, Pi and Freehand link to the same catalog and skill files.</td>
-    <td width="50%" valign="top"><b>Optimized context</b><br>The agent runs <code>grep</code> on a catalog with one line per skill, then loads only the matching <code>SKILL.md</code>.</td>
+    <td width="50%" valign="top"><b>✅ One install, every agent</b><br>Claude Code, OpenCode, Pi and Freehand link to the same catalog and skill files.</td>
+    <td width="50%" valign="top"><b>✅ Optimized context</b><br>The agent runs <code>grep</code> on a catalog with one line per skill, then loads only the matching <code>SKILL.md</code>.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><b>Security scan</b><br>A headless agent scans each skill you turn on for prompt injection, data theft and destructive commands.</td>
-    <td width="50%" valign="top"><b>Persistent rules</b><br>Your own rules for a skill, in <code>~/.skill-index/notes/&lt;skill&gt;.md</code>, win over the skill's own instructions.</td>
+    <td width="50%" valign="top"><b>✅ Security scan</b><br>A headless agent scans each skill you turn on for prompt injection, data theft and destructive commands.</td>
+    <td width="50%" valign="top"><b>✅ Persistent rules</b><br>Your own rules for a skill, in <code>~/.skill-index/notes/&lt;skill&gt;.md</code>, win over the skill's own instructions.</td>
   </tr>
 </table>
 
@@ -37,9 +37,9 @@ The installer opens a checklist of the [full catalog](catalog.default.md):
   <img src="https://cdn.jsdelivr.net/gh/agentique-ch/skill-index@10f4b460bbeb02d83f304f6a6b00f04b2c59509b/docs/diagrams/checklist.png" width="640" alt="The checklist. Skills: 9 of 105 on, 1 changed. Under addyosmani/agent-skills, 4 of 26 are on. Each line has a tick box, the skill's name and what it does. api-and-interface-design is ticked.">
 </p>
 
-Your choices go in `~/.skill-index/`, apart from the project folder.
+Your skill choices and rules are saved in `~/.skill-index/`, not in the folder you cloned.
 
-Needs Git and Python 3.9 or newer. Only Claude Code is tested so far.
+Needs Git and Python 3.9 or newer.
 
 ## Usage
 
@@ -56,23 +56,25 @@ Manage skills with the `skill-index` command in your terminal:
 | `skill-index add addyosmani/agent-skills` | Adds a repo, then lets you pick its skills |
 | `skill-index remove addyosmani/agent-skills` | Removes a repo, and keeps your rules |
 | `skill-index upgrade` | Shows what is new in skill-index and in each repo. You accept it or keep the old version |
+| `skill-index backup` | Backs up your catalog, checks and rules to a private GitHub repo |
 
 Your agent can run it for you, such as when you say "with humanizer, never change quotes". When a command asks something, the agent gives it to you to run.
 
 ## Security
 
-A skill is a set of instructions the agent follows with access to your files and shell. Before one is turned on, a separate headless Claude Code or OpenCode session reads every file in its folder. That session has no tools, so a prompt injection in the skill can't run commands or touch your files. The default skills are on without a scan. To scan one, turn it off, then on again.
+Skills are instructions your agent follows, with access to your files and shell. When you turn one on, a separate headless Claude Code or OpenCode session reads every file in its folder. It has no tools, so a prompt injection can't run commands or touch your files.
 
-The scan reports:
+It looks for:
 
-- Prompt injection: hidden or encoded instructions, and text aimed at the scanner.
+- Prompt injection, such as hidden or encoded instructions.
 - Theft of passwords, keys, tokens or private files.
-- Downloaded code that runs without asking you.
-- Destructive commands that run without asking you.
+- Downloaded code or destructive commands that run without asking you.
 - Changes to agent settings, permissions, hooks or MCP servers.
 - Behaviour the skill's description doesn't mention.
 
-Adding a repo means you trust its author, so `add` doesn't ask. Its skills stay off until you turn them on.
+The default skills are on without a scan. To scan one, turn it off, then on again.
+
+Adding a repo means you trust its author. Its skills stay off until you turn them on.
 
 ## Backup
 
@@ -83,7 +85,7 @@ Stores your catalog, checks and rules in a private GitHub repo, `skill-index-dat
 
 Needs GitHub's `gh` tool, signed in. Without a backup, they exist only on your computer.
 
-## Repos
+## Skill Repos
 
 The default repos are:
 

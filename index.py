@@ -28,7 +28,7 @@ AUTHORS = PERSONAL / "authors.md"
 REPOS = PERSONAL / "repos"
 REMOVED = REPOS / ".removed"
 SCRIPT = f"python3 '{Path(__file__).resolve()}'"
-PUBLIC = "https://github.com/dimslaev/skill-index"
+PUBLIC = "https://github.com/agentique-ch/skill-index"
 COPY = "my-skill-index"
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 REPO = re.compile(r"(?:https://)?(?:github\.com/)?([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*?)(?:\.git)?/?")
@@ -642,7 +642,8 @@ def match_repos(sections, strict=False):
 # --- the private copy on GitHub ----------------------------------------------
 
 def is_public_project(address):
-    return bool(re.search(r"(^|[/:])dimslaev/skills?-index(\.git)?/*$", address, re.I | re.M))  # its old name too
+    # its old names too: clones still use them, and GitHub redirects them here
+    return bool(re.search(r"(^|[/:])(agentique-ch/skill-index|dimslaev/skills?-index)(\.git)?/*$", address, re.I | re.M))
 
 
 def remote(name):

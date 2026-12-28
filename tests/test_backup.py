@@ -121,14 +121,16 @@ class Backup(ProjectCase):
     # never anywhere public
 
     def test_every_way_to_write_the_public_address(self):
-        for address in (index.PUBLIC, f"{index.PUBLIC}.git", f"{index.PUBLIC}/", "https://GitHub.com/DimSlaev/Skill-Index",
+        for address in (index.PUBLIC, f"{index.PUBLIC}.git", f"{index.PUBLIC}/", "https://GitHub.com/Agentique-CH/Skill-Index",
+                        "git@github.com:agentique-ch/skill-index.git", "https://github.com/dimslaev/skill-index",
                         "git@github.com:dimslaev/skill-index.git", "ssh://git@github.com/dimslaev/skill-index",
                         "https://user:x@github.com/dimslaev/skill-index.git", "git@work:dimslaev/skill-index",
-                        "https://github.com/dimslaev/skills-index", "git@github.com:dimslaev/skills-index.git",  # its old name
+                        "https://github.com/dimslaev/skills-index", "git@github.com:dimslaev/skills-index.git",  # its old names
                         f"https://github.com/me/copy\n{index.PUBLIC}"):
             self.assertTrue(index.is_public_project(address), address)
             self.assertEqual(self.index("backup", address, "--yes", check=False).returncode, 1, address)
-        for address in (ADDRESS, "https://github.com/me/skill-index", "https://github.com/dimslaev/skill-index-2",
+        for address in (ADDRESS, "https://github.com/me/skill-index", "https://github.com/agentique-ch/skill-index-2",
+                        "https://github.com/dimslaev/skill-index-2", "https://github.com/dimslaev/my-skill-index",
                         "https://github.com/notdimslaev/skill-index", ""):
             self.assertFalse(index.is_public_project(address), address)
         self.assertIn("not backed up", self.index("list").stdout)

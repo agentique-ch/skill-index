@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/dimslaev/skill-index@10f4b460bbeb02d83f304f6a6b00f04b2c59509b/docs/diagrams/banner.png" width="830" alt="skill-index: Skill manager for coding agents">
+  <img src="https://cdn.jsdelivr.net/gh/agentique-ch/skill-index@10f4b460bbeb02d83f304f6a6b00f04b2c59509b/docs/diagrams/banner.png" width="830" alt="skill-index: Skill manager for coding agents">
 </p>
 
 <p align="center">
@@ -28,13 +28,13 @@
 ## Install
 
 ```sh
-git clone https://github.com/dimslaev/skill-index.git && ./skill-index/install.sh
+git clone https://github.com/agentique-ch/skill-index.git && ./skill-index/install.sh
 ```
 
 The installer opens a checklist of the [full catalog](catalog.default.md):
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/dimslaev/skill-index@10f4b460bbeb02d83f304f6a6b00f04b2c59509b/docs/diagrams/checklist.png" width="640" alt="The checklist. Skills: 9 of 105 on, 1 changed. Under addyosmani/agent-skills, 4 of 26 are on. Each line has a tick box, the skill's name and what it does. api-and-interface-design is ticked.">
+  <img src="https://cdn.jsdelivr.net/gh/agentique-ch/skill-index@10f4b460bbeb02d83f304f6a6b00f04b2c59509b/docs/diagrams/checklist.png" width="640" alt="The checklist. Skills: 9 of 105 on, 1 changed. Under addyosmani/agent-skills, 4 of 26 are on. Each line has a tick box, the skill's name and what it does. api-and-interface-design is ticked.">
 </p>
 
 Needs Git and Python 3.9 or newer. Only Claude Code is tested so far.

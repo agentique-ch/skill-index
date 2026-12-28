@@ -19,7 +19,7 @@ class Upgrade(World):
         new = self.change()
         before = self.snapshot("checks.json")
         out = self.upgrade(yes=False).stdout
-        for part in ("tidy: nothing found", "New skills: fresh", f"https://github.com/good/tools/compare/{old}...{new}\n", "You can't go back", "Kept the old version"):
+        for part in ("tidy: no threats found", "New skills: fresh", f"https://github.com/good/tools/compare/{old}...{new}\n", "You can't go back", "Kept the old version"):
             self.assertIn(part, out)
         self.assertEqual(self.snapshot("checks.json"), before)
         self.assert_saved()
@@ -73,7 +73,7 @@ class Upgrade(World):
         self.assertIn("tidy: the check failed", self.upgrade(yes=False).stdout)
         (self.bin / "claude").unlink()
         (self.bin / "claude").symlink_to(real)
-        self.assertIn("tidy: nothing found", self.upgrade(yes=False).stdout)
+        self.assertIn("tidy: no threats found", self.upgrade(yes=False).stdout)
         self.remote("good/tools", {"tidy": "Third."})
         self.remove_agents()
         self.assertIn("tidy: the check failed", self.upgrade().stdout)

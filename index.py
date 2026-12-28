@@ -480,7 +480,7 @@ def told(skill):
     hidden = ((PROPOSALS,) if skill.described else ()) + (("summary: ",) if check.outcome == CLEAN else ())
     lines = [re.sub(r"^(summary|concern|why it failed): ", "", line) for line in check.report
              if not any(line.startswith(start) for start in hidden)]
-    what = {CLEAN: "nothing found", CONCERNS: "the check has concerns", FAILED: "the check failed"}[check.outcome]
+    what = {CLEAN: "no threats found", CONCERNS: "the check has concerns", FAILED: "the check failed"}[check.outcome]
     color, mark = {CLEAN: ("green", "✓"), CONCERNS: ("yellow", "!"), FAILED: ("red", "✗")}[check.outcome]
     head = paint(color, f"{mark} {skill.name}: {what}{', and you approved it' if check.approved else ''}")
     return "\n  ".join([head, *lines])

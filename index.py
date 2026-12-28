@@ -789,8 +789,8 @@ def cmd_backup(args):
 # --- install -----------------------------------------------------------------
 
 START = "Skills: most are not loaded."  # never change this: install finds an older wording of the paragraph by it
-PARAGRAPH = (f"{START} Before improvising a multi-step workflow, or in an area where you have "
-             "no loaded skill, use skill-index. If nothing fits, carry on.")
+PARAGRAPH = (f"{START} Before a multi-step workflow, such as a review or a plan, always use skill-index "
+             "first, even when another loaded skill fits: the user chooses between them. If nothing fits, carry on.")
 
 
 def offer(question, changes, yes):
@@ -816,7 +816,11 @@ def link_skill(yes):
             todo[link] = f"{link} → {target}" + (f" (now points to {os.readlink(link)})" if link.is_symlink() else "")
     if offer("Link the skill for Claude Code, OpenCode, Pi and Freehand?", todo.values(), yes):
         for link in todo:
-            link.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                link.parent.mkdir(parents=True, exist_ok=True)
+            except (FileExistsError, NotADirectoryError) as problem:
+                print(f"! {problem.filename} is a broken link or not a folder. Fix or remove it and run this again.")
+                continue
             link.unlink(missing_ok=True)
             link.symlink_to(target)
 

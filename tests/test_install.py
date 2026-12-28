@@ -52,6 +52,17 @@ class Install(ProjectCase):
         self.assertIn("already exists", out)
         self.assertEqual((self.home / ".agents/skills/skill-index/SKILL.md").read_text(), "someone else's")
 
+    def test_a_broken_skills_folder_is_skipped(self):
+        folder = self.home / ".agents/skills"
+        folder.parent.mkdir()
+        folder.symlink_to(self.tmp / "gone")
+        out = self.install().stdout
+        self.assertIn(f"! {folder} is a broken link", out)
+        self.assertTrue(folder.is_symlink())
+        for other in (".claude/skills", ".freehand/skills"):
+            self.assertEqual((self.home / other / "skill-index").resolve(), self.project / "skill")
+        self.assertIn("Ready.", out)
+
     def test_an_older_wording_is_replaced(self):
         self.install()
         old = f"{index.START} An older wording."

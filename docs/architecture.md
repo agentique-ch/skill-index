@@ -35,7 +35,7 @@ agent → ~/.claude/skills/skill-index (link) → skill/SKILL.md
 - Turning a skill on checks it, unless its files were already checked. `index.py` sends every file in its folder to a fresh Claude Code or OpenCode run with all tools blocked. Adding a repo checks nothing. A skill that is on without a check is checked when you ask for it, and goes off if there is a concern. An update checks the skills that are on and changed. It also shows changes in files outside their folders that they use, because no check reads those.
 - A check and its approval are kept on the skill's catalog line, with a fingerprint of its files, and count only for those files. Every command that changes something first turns off skills whose check has a concern nobody approved, or was for other files, such as after combining two computers.
 - Changes are pushed to `origin` only after `index.py backup`, and only while `origin` is the same private repo.
-- Skills that do the same job say so in their catalog lines, and the agent asks which to use.
+- Skills that do the same job say so in their catalog lines, and the agent asks which to use. It also asks when a skill from outside the catalog, such as from a plugin, does the same job. The catalog can't list those, so only the agent can notice.
 - Nothing from an added repo is ever run.
 - Only the catalog decides what is on. An author's own setting, such as `disable-model-invocation`, doesn't matter here.
 - The project can be cloned anywhere. The skill follows its own link to find it, so never write a fixed path.

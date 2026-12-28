@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -415,7 +415,6 @@ def told(skill):
 
 LOCATIONS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
              "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX")
-CHOICES = ("personal", ":(exclude)personal/authors.md")  # what undo looks at. Undoing an add also takes back its yes
 written = {}  # the files this command wrote since its last commit, as they were before
 
 
@@ -436,13 +435,13 @@ def git(*args, cwd=ROOT, check=True, feed=""):
     return done.stdout.strip()
 
 
-def commit(message, empty=False):
+def commit(message):
     """Commit what changed in personal/, and nothing else in the project."""
     git("add", "-A", "--", "personal")
-    if empty or git("diff", "--cached", "--name-only", "--", "personal"):
+    if git("diff", "--cached", "--name-only", "--", "personal"):
         who = [] if git("config", "user.email", check=False) else [
             "-c", "user.name=skill-index", "-c", "user.email=skill-index@localhost"]
-        git(*who, "commit", "-q", "--allow-empty", "-m", message, "--", "personal")
+        git(*who, "commit", "-q", "-m", message, "--", "personal")
     written.clear()
 
 
@@ -506,7 +505,7 @@ def fingerprints(repo, sha, folders):
 
 def turn_off_refused(sections):
     """Turn off skills with a concern nobody approved, or with other files than those that were checked. Combining two
-    computers, an undo or a hand edit can leave them on. Also forgets checks of other files. Returns whether anything
+    computers or a hand edit can leave them on. Also forgets checks of other files. Returns whether anything
     changed."""
     wrong = False
     for section in sections:
@@ -536,7 +535,7 @@ def check_approvals():
 
 
 def put_back():
-    """After a failed command, undo what it did since its last commit. Nothing else is touched."""
+    """After a failed command, take back what it did since its last commit. Nothing else is touched."""
     moved = CATALOG in written
     for file, text in list(written.items()):
         put(file, text)
@@ -559,7 +558,7 @@ def changed_files(path):
 
 
 def fetch(repo, path, version="HEAD"):
-    """Download one version of a trusted repo into a clone. The ref keeps it there, so undo works offline."""
+    """Download one version of a trusted repo into a clone. The ref keeps it there, so it is not downloaded twice."""
     must_trust(repo)
     git("fetch", "-q", "--depth", "1", f"https://github.com/{repo}", version, cwd=path)
     sha = git("rev-parse", "FETCH_HEAD", cwd=path)
@@ -605,7 +604,7 @@ def place(repo, sha=""):
 
 
 def set_aside(path):
-    """Take a repo away, but keep its files, so undo works offline and edits made by hand are never lost."""
+    """Take a repo away, but keep its files, so a failed command can put it back and edits made by hand are never lost."""
     old = REMOVED / path.relative_to(REPOS)
     while old.exists():
         old = old.with_name(f"{old.name}-old")
@@ -617,17 +616,14 @@ def set_aside(path):
         shutil.rmtree(path.parent)
 
 
-def match_repos(sections, strict=False):
-    """Make the repos on disk match the catalog. Returns those that can't be downloaded.
-    If strict, stop when a repo that is here can't get to its commit."""
+def match_repos(sections):
+    """Make the repos on disk match the catalog. Returns those that can't be downloaded."""
     missing = []
     for section in sections:
         path = REPOS / section.repo
         try:
             place(section.repo, section.commit)
         except Stop as problem:
-            if strict and path.exists():
-                raise
             missing.append(section.repo)
             print(f"! {problem}")
             if path.exists() and not changed_files(path):
@@ -1158,7 +1154,7 @@ def cmd_update(args):
         save(head, sections)
         place(section.repo, sha)
         commit(f"update: {section.repo}")
-        print(f"Updated {section.repo}. To go back to the old version, use undo.")
+        print(f"Updated {section.repo}.")
         return
     failed, agent = [], args.agent
     for section in chosen:
@@ -1217,7 +1213,7 @@ def cmd_on(args):
 def switch(head, sections, picked, gone, agent="", again=False, were_on=()):
     """Turn the picked skills on, with what they need, and the gone ones off. A skill without a check of its present
     files is checked first, and one whose check failed too if `again`. One with a concern waits for a person. The ones
-    that `were_on` are only checked, so being on is no change to report or undo."""
+    that `were_on` are only checked, so being on is no change to report."""
     needed = with_needs(sections, picked)
     for section in {id(sec): sec for sec, sk in needed if not sk.on}.values():
         place(section.repo, section.commit)
@@ -1397,83 +1393,6 @@ def cmd_save(args):
     print("Everything is saved.")  # main() already commits and pushes what was edited by hand
 
 
-def last_change():
-    """The newest commit that can be undone, as (commit, message), or nothing."""
-    undone = re.findall(r"^undo (\w{40}) ", git("log", "--format=%s"), re.M)
-    changes = git("log", "--no-merges", "--date-order", "--format=%H %s", "--", *CHOICES).splitlines()
-    for line in changes[:-1]:  # the oldest one is the first install
-        sha, _, subject = line.partition(" ")
-        if sha not in undone and subject != "install" and not subject.startswith(("undo ", "check: ")):
-            return sha, subject
-    return None
-
-
-def take_back(now, after, before):
-    """`now` without the change from `before` to `after`. What was changed again since then stays."""
-    if now == after:
-        return before
-    if not all(isinstance(part, dict) for part in (now, after, before)):
-        return now
-    parts = {key: take_back(now.get(key), after.get(key), before.get(key)) for key in {**before, **now}}
-    return {key: part for key, part in parts.items() if part is not None}
-
-
-def as_dict(sections):
-    """The catalog for take_back(). Of a check it only holds the yes: a check says what is in the files, so it is no
-    change of the user's that can be undone."""
-    return {s.repo: {"": s.info, **{k.name: {**vars(k), "check": bool(k.check and k.check.approved)} for k in s.skills}}
-            for s in sections}
-
-
-def undo_catalog(head, sections, after, before):
-    """Take one change out of the catalog. Never turns on a concern that nobody approved."""
-    then = parse(before)[1]
-    now, old = ({(s.repo, k.name): (s.commit, k) for s in some for k in s.skills} for some in (sections, then))
-    left = take_back(*map(as_dict, (sections, parse(after)[1], then)))
-    sections = [Section(repo, part.pop(""), [Skill(**skill) for skill in part.values()]) for repo, part in left.items()]
-    for section in sections:
-        for skill in section.skills:
-            (sha, mine), (_, theirs) = (some.get((section.repo, skill.name), ("", None)) for some in (now, old))
-            approved, skill.check = skill.check, None
-            if sha == section.commit and mine.check:
-                # a yes can come back, but only for the files it was given for
-                given = [k.check.files for k in (mine, theirs) if k and k.check and k.check.approved]
-                skill.check = replace(mine.check, approved=approved and mine.check.files in given)
-            elif theirs and (theirs.on or not skill.on):
-                skill.check = theirs.check
-            elif mine:  # on, but not from this change. If its files are other ones now, it goes off below
-                skill.check = mine.check
-    turn_off_refused(sections)
-    save(head, sections)
-    match_repos(sections, strict=True)
-    if turn_off_refused(sections):  # again, now that every repo is at its version
-        save(head, sections)
-
-
-def cmd_undo(args):
-    head, sections = load()
-    change = last_change()
-    if not change:
-        print("There is nothing to undo.")
-        return
-    sha, subject = change
-    for name in git("diff", "--name-only", "--no-renames", f"{sha}^", sha, "--", *CHOICES).splitlines():
-        file = ROOT / name
-        after, before = (git("show", f"{version}:{name}", check=False) for version in (sha, f"{sha}^"))
-        if file == CATALOG:
-            undo_catalog(head, sections, after, before)
-        elif (file.read_text().strip() if file.exists() else "") == after:
-            put(file, before and f"{before}\n")
-        else:
-            print(f"! {name} was changed again later, so it is left as it is.")
-    if subject.startswith("add: ") and AUTHORS.exists():
-        after, before = (git("show", f"{v}:personal/authors.md", check=False).splitlines() for v in (sha, f"{sha}^"))
-        lines = AUTHORS.read_text().splitlines(keepends=True)
-        put(AUTHORS, "".join(line for line in lines if line.strip() not in set(after) - set(before)))
-    commit(f"undo {sha} ({subject})", empty=True)
-    print(f"Undone: {subject}")
-
-
 def clean(text):
     """One line that can't be mistaken for another part of a catalog line."""
     return safe(re.sub(r"`|\((?:needs|checked):? [^)]*\)", "", " ".join(text.split())).strip())
@@ -1528,7 +1447,6 @@ def main(argv=None):
     command("choose", cmd_choose, "tick skills on and off in a list")
     command("note", cmd_note, "remember a rule for a skill",
             (["skill"], {}), (["text"], {"nargs": "+", "help": "the rule, in the user's words"}))
-    command("undo", cmd_undo, "undo the last change")
     command("save", cmd_save, "save and back up what was edited by hand, such as a note")
     command("describe", cmd_describe, "write a skill's catalog line",
             (["skill"], {}), (["text"], {"nargs": "+", "help": "what it does. [search, words]"}),

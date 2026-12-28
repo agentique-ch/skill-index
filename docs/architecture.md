@@ -21,7 +21,7 @@ agent → ~/.claude/skills/skill-index (link) → skill/SKILL.md
 | `catalog.default.md` | The default repos, their commits and skills |
 | `authors.default.md` | The trusted authors a new install starts with |
 | `personal/` | Your choices, tracked in this same repo: `catalog.md`, `notes/` and `authors.md`. The public project has no such folder |
-| `personal/repos/` | The skill repos, as plain clones that Git ignores. Removed ones are kept in `.removed/`, so undo works offline |
+| `personal/repos/` | The skill repos, as plain clones that Git ignores. Removed ones are kept in `.removed/`, so your edits in them are never lost |
 | `hooks/pre-push` | Installed as a Git hook. Stops a push of your choices to the public project |
 | `check.sh` | Runs all tests side by side, doc links included |
 
@@ -30,8 +30,7 @@ agent → ~/.claude/skills/skill-index (link) → skill/SKILL.md
 - Finding a skill only reads files. It never runs `index.py`.
 - `index.py` is the only thing that writes to `personal/`, except for what you edit by hand, such as a note. `index.py save` commits those.
 - Every change is one commit that touches only `personal/`. Other files in the project are never committed, staged or reset.
-- Undo takes one such commit back. It skips merges and project updates, so these never get in its way.
-- The catalog is the only record of which repos exist and at which commit. `match_repos()` makes the disk match it, after an install, an undo or a failed command.
+- The catalog is the only record of which repos exist and at which commit. `match_repos()` makes the disk match it, after an install or a failed command.
 - A repo is downloaded next to its place and moved there at the recorded commit, so a version nobody was shown is never in use.
 - Turning a skill on checks it, unless its files were already checked. `index.py` sends every file in its folder to a fresh Claude Code or OpenCode run with all tools blocked. Adding a repo checks nothing. A skill that is on without a check is checked when you ask for it, and goes off if there is a concern. An update checks the skills that are on and changed. It also shows changes in files outside their folders that they use, because no check reads those.
 - A check and its approval are kept on the skill's catalog line, with a fingerprint of its files, and count only for those files. Every command that changes something first turns off skills whose check has a concern nobody approved, or was for other files, such as after combining two computers.

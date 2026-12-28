@@ -38,13 +38,6 @@ class Update(ProjectCase):
         self.assertIn("never touch tests", (self.personal / "notes/tidy.md").read_text())
         self.assertIn("up to date", self.index("update", "good/tools").stdout)
 
-    def test_undo_brings_the_old_version_back(self):
-        self.index("update", "good/tools", "--agent", "claude")
-        self.index("update", "good/tools", "--accept", self.new)
-        self.index("undo")
-        self.assertEqual(self.catalog(), self.before)
-        self.assertNotIn("twice", self.tidy())
-
     def test_skills_the_author_removed_are_named_and_go(self):
         for name in ("tidy", "plan"):
             shutil.rmtree(self.remotes / "good/tools/skills" / name)

@@ -6,7 +6,6 @@ from helpers import ProjectCase, write
 class Remove(ProjectCase):
     def test_repo_and_section_go_and_notes_stay(self):
         self.installed()
-        before = self.catalog()
         self.index("note", "tidy", "never touch tests")
         self.assertIn("Removed good/tools", self.index("remove", "good/tools").stdout)
         self.assertFalse((self.personal / "repos/good").exists())
@@ -17,11 +16,6 @@ class Remove(ProjectCase):
         self.install()  # installing again does not bring it back
         self.assertNotIn("good/tools", self.catalog())
 
-        (self.remotes / "good").rename(self.tmp / "gone")  # undo works even if GitHub lost it
-        self.index("undo")
-        self.assertEqual(self.catalog(), before)
-        self.assertTrue((self.personal / "repos/good/tools/skills/tidy/SKILL.md").exists())
-
     def test_adding_it_again_gets_the_newest_version(self):
         self.installed()
         self.index("remove", "good/tools")
@@ -30,13 +24,9 @@ class Remove(ProjectCase):
         self.assertIn(f"commit {new}", self.catalog())
         self.assertIn("Newer.", (self.personal / "repos/good/tools/skills/tidy/SKILL.md").read_text())
 
-    def test_undo_brings_back_a_clone_with_edits(self):
+    def test_a_failed_remove_brings_back_a_clone_with_edits(self):
         self.installed()
         edit = write(self.personal / "repos/good/tools/skills/tidy/mine.md", "my edit")
-        self.index("remove", "good/tools")
-        self.assertFalse(edit.exists())
-        self.index("undo")
-        self.assertEqual(edit.read_text(), "my edit")
         repair = self.break_git('*" commit -q "*')
         self.assertEqual(self.index("remove", "good/tools", check=False).returncode, 1)
         repair()

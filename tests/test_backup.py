@@ -60,7 +60,7 @@ class Backup(ProjectCase):
 
     def test_every_change_is_pushed(self):
         self.private_copy()
-        for change in (("on", "prose"), ("note", "tidy", "never touch tests"), ("undo",)):
+        for change in (("on", "prose"), ("note", "tidy", "never touch tests"), ("off", "prose")):
             self.index(*change)
             self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"), change)
         write(self.personal / "notes/tidy.md", "- by hand\n")
@@ -219,12 +219,8 @@ class Backup(ProjectCase):
             self.assertEqual((self.project / file).read_bytes(), (old / file).read_bytes(), file)
         self.assertTrue((self.home / ".claude/skills/skill-index").exists())
         self.assertEqual(self.git("config", "remote.upstream.url"), index.PUBLIC)
-        self.assertIn("Undone: note: plan", self.index("undo").stdout)
+        self.index("on", "tidy")
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
-        for _ in range(2):
-            self.index("undo")
-        self.assertIn("nothing to undo", self.index("undo").stdout)
-        self.assertTrue(self.is_on("tidy"))
 
     def two_computers(self, body):
         """The same private copy on two computers. Returns their projects, with new/pack added."""
@@ -261,8 +257,6 @@ class Backup(ProjectCase):
         self.assertFalse(self.is_on("steal"))
         self.assertIn("Only a person", self.index("on", "steal", "--agent", "claude", check=False).stderr)
         self.assertEqual(self.git("status", "--porcelain"), "")
-        self.index("undo")
-        self.assertFalse(self.is_on("steal"))
 
     def test_a_concern_survives_a_solved_conflict(self):
         first, second = self.two_computers("EVIL")
@@ -317,8 +311,7 @@ class Backup(ProjectCase):
         self.assertTrue((self.home / ".claude/skills/skill-index").exists())
         self.assertIn("could not be downloaded", self.index("on", "prose", check=False).stderr)
         self.index("on", "ask")
-        self.index("undo")
-        self.assertFalse(self.is_on("ask"))
+        self.assertTrue(self.is_on("ask"))
         self.index("remove", "fine/words")
         self.install()
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))

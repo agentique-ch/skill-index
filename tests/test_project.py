@@ -33,15 +33,15 @@ class OneRepo(ProjectCase):
         self.remote("new/pack", {"draw": "Fine."})
         self.trust("new/pack")
         write(self.gh / "signed-in", "")
-        commands = (("save",), ("on", "plan"), ("note", "tidy", "x"), ("undo",), ("off", "tidy"), ("add", "new/pack"),
+        commands = (("save",), ("on", "plan"), ("note", "tidy", "x"), ("off", "tidy"), ("add", "new/pack"),
                     ("remove", "new/pack"), ("update", "good/tools", "--agent", "claude"), ("update", "good/tools", "--accept", new),
-                    ("describe", "tidy", "tidy. [x]"), ("undo",), ("install", "--yes"),
-                    ("backup", "--yes"), ("list",), ("undo",))
+                    ("describe", "tidy", "tidy. [x]"), ("install", "--yes"),
+                    ("backup", "--yes"), ("list",))
         for command in commands:
             self.index(*command)
             self.assertEqual(others(), before, command)
         repair = self.break_git('*" commit -q "*')
-        for command in (("on", "prose"), ("note", "tidy", "y"), ("remove", "good/tools"), ("undo",), ("off", "nope")):
+        for command in (("on", "prose"), ("note", "tidy", "y"), ("remove", "good/tools"), ("off", "nope")):
             self.assertEqual(self.index(*command, check=False).returncode, 1, command)
             self.assertEqual(others(), before, command)
         repair()
@@ -114,7 +114,6 @@ class OneRepo(ProjectCase):
         self.assertIn("they are back", self.install().stdout)
         self.assertTrue(self.is_on("prose"))
         self.assertTrue((self.personal / "notes/tidy.md").exists())
-        self.assertIn("Undone: note: tidy", self.index("undo").stdout)
 
     # project updates
 
@@ -123,7 +122,7 @@ class OneRepo(ProjectCase):
         self.git("pull", "-q", "--no-rebase", "--no-edit", remote, "main")
         self.assertEqual((self.project / "README.md").read_text(), f"# Newer, from {remote}\n")
 
-    def test_a_project_update_keeps_choices_and_undo_works(self):
+    def test_a_project_update_keeps_choices(self):
         self.installed()
         for remote in ("origin", "upstream"):
             with self.subTest(remote):
@@ -135,14 +134,12 @@ class OneRepo(ProjectCase):
                 self.update_project(remote)
                 self.install()
                 self.assertEqual(self.catalog(), before)
-                self.assertIn("Undone: note: tidy", self.index("undo").stdout)
-                self.assertIn("Undone: on: prose", self.index("undo").stdout)
-                self.assertFalse(self.is_on("prose") or (self.personal / "notes/tidy.md").exists())
+                self.assertTrue((self.personal / "notes/tidy.md").exists())
                 self.assertIn(remote, (self.project / "README.md").read_text())
-        self.assertIn("nothing to undo", self.index("undo").stdout)
+                self.index("off", "prose")
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
 
-    def test_undo_when_two_computers_were_combined(self):
+    def test_two_computers_can_be_combined(self):
         self.installed()
         self.private_copy()
         first = self.new_computer()
@@ -152,28 +149,8 @@ class OneRepo(ProjectCase):
         run(sys.executable, first / "index.py", "on", "prose", env=self.env)
         run("git", "pull", "-q", "--no-rebase", "--no-edit", "origin", "main", cwd=first, env=self.env)
         self.project, self.personal = first, first / "personal"
-
-        def state():
-            return {"off: tidy": not self.is_on("tidy"), "on: prose": self.is_on("prose"),
-                    "note: ask": (self.personal / "notes/ask.md").exists()}
-        expected = {"off: tidy": True, "on: prose": True, "note: ask": True}
-        self.assertEqual(state(), expected)
-        for _ in range(3):  # each takes back one change and leaves the other computer's alone
-            undone = self.index("undo").stdout.strip()[len("Undone: "):]
-            self.assertTrue(expected[undone])
-            expected[undone] = False
-            self.assertEqual(state(), expected)
-        self.assertIn("nothing to undo", self.index("undo").stdout)
-
-    def test_undo_on_a_shallow_clone(self):
-        self.installed()
-        self.index("on", "prose")
-        self.private_copy()
-        self.project.rename(self.tmp / "old")
-        run("git", "clone", "-q", "--depth", "1", f"file://{self.remotes}/me/my-skill-index", self.project, env=self.env)
-        self.install()
-        self.assertIn("nothing to undo", self.index("undo").stdout)
-        self.assertTrue(self.is_on("prose"))
+        self.assertEqual((self.is_on("tidy"), self.is_on("prose")), (False, True))
+        self.assertTrue((self.personal / "notes/ask.md").exists())
 
     # stopped halfway
 

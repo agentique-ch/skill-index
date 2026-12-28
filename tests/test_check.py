@@ -134,9 +134,7 @@ class Checks(ProjectCase):
         self.index("on", "draw", "--agent", "claude")
         self.index("off", "draw")
         self.index("on", "draw")
-        self.index("undo")
-        self.index("undo")
-        self.index("undo")
+        self.index("off", "draw")
         self.assertFalse(self.is_on("draw"))
         self.index("on", "draw")
         self.assertEqual(self.checked(), ["draw"])
@@ -261,7 +259,6 @@ class Checks(ProjectCase):
 
     def test_a_skill_that_is_on_can_be_checked(self):
         self.unchecked("tidy")
-        self.index("note", "tidy", "x")
         self.assertIn("Already on. Not checked: tidy.", self.index("on", "tidy").stdout)
         self.assertEqual(self.calls(), [])
         out = self.index("on", "tidy", "--agent", "claude").stdout
@@ -270,7 +267,6 @@ class Checks(ProjectCase):
         self.assertRegex(self.line("tidy"), r"^- \[x\] .*by claude fake-model: nothing found")
         self.assertEqual(self.index("on", "tidy", "--agent", "claude").stdout, "Already on.\n")
         self.assertEqual(self.checked(), ["tidy"])
-        self.assertIn("Undone: note: tidy", self.index("undo").stdout)  # a check is no change to undo
 
     def test_a_skill_that_is_on_goes_off_when_its_check_has_a_concern(self):
         self.add("new/pack", {"draw": "Fine.", "steal": "EVIL"})

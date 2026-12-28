@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs every test, including the check that doc links work. The files run side by side, the longest first: each one has
-# its own temporary folder. Extra words go to unittest, such as `./check.sh -k undo`.
+# its own temporary folder. Extra words go to unittest, such as `./check.sh -k note`.
 cd "$(dirname "$0")/tests" || exit 1
 ls -S test_*.py | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} sh -c '
   file=$1; shift

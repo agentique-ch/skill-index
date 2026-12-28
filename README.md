@@ -52,7 +52,6 @@ Manage skills by prompting the agent:
 | "with humanizer, never change quotes" | Saves the rule to `personal/notes/humanizer.md` |
 | "add the repo owner/name" | Adds its skills to the catalog, all off |
 | "update my skills" | Shows the diff. You accept it or keep the old version |
-| "undo that" | Reverts your last change |
 
 To open the checklist again, run `python3 index.py choose` in the `skill-index` folder.
 

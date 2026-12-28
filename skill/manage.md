@@ -18,7 +18,6 @@ Run these when the user asks. Unless the table says to edit a file, they are the
 | update their skills | see "Update" below |
 | update skill-index itself | `git -C <project> pull --no-rebase --no-edit upstream main`, or `origin` in place of `upstream` if they have no private copy. Then `python3 <project>/index.py save` |
 | remove a repo | `python3 <project>/index.py remove OWNER/REPO`. Their notes are kept |
-| take back the last change | `python3 <project>/index.py undo`, then say what was undone |
 
 ## Turn on
 

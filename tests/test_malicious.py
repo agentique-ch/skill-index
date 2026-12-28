@@ -50,7 +50,6 @@ class Malicious(ProjectCase):
         self.index("update", "evil/pack", "--agent", "claude")
         self.index("list")
         self.index("remove", "evil/pack")
-        self.index("undo")
         self.assertFalse(self.proof.exists())
 
 

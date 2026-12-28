@@ -54,7 +54,7 @@ grep -E '^- \[.\] [a-z0-9-]*NAME' <project>/personal/catalog.md
 
 ## Manage skills
 
-To show, turn on or off, check, add, update, remove, back up or restore skills, save or change a note, undo a change, or update skill-index itself, read `<project>/skill/manage.md` first and follow it. Never change anything in `<project>/personal/` another way.
+To show, turn on or off, check, add, update, remove, back up or restore skills, save or change a note, or update skill-index itself, read `<project>/skill/manage.md` first and follow it. Never change anything in `<project>/personal/` another way.
 
 **Security:** when a command says only a person can approve something, stop. Show the user the concerns and the command to run in their own terminal. Never answer such a question yourself, never fake a terminal, and never edit the catalog to get around it.
 

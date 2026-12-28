@@ -51,17 +51,11 @@ class Add(ProjectCase):
             self.assertNotIn("Are you sure", self.index("add", repo).stdout)
         self.assertEqual(self.authors(), before)
 
-    def test_a_yes_is_not_kept_when_adding_fails_or_is_undone(self):
+    def test_a_yes_is_not_kept_when_adding_fails(self):
         before = self.authors()
         self.remote("empty/things", {}, {"README.md": "hi"})
         self.assertIn("no skills", self.index("add", "empty/things", "--trust", check=False).stderr)
         self.assertEqual(self.authors(), before)
-        self.index("add", "new/things", "--trust")
-        with open(self.personal / "authors.md", "a") as file:
-            file.write("- github.com/late\n")
-        self.index("undo")
-        self.assertEqual(self.authors(), before + "- github.com/late\n")
-        self.assertIn("Are you sure", self.index("add", "new/things", check=False).stderr)
 
     def test_a_lookalike_line_does_not_count(self):
         with open(self.personal / "authors.md", "a") as file:
@@ -89,16 +83,6 @@ class Add(ProjectCase):
         self.trust("new/empty")
         self.assertIn("no skills", self.index("add", "new/empty", check=False).stderr)
         self.assert_nothing_added()
-
-    def test_undo_takes_the_repo_away_again(self):
-        self.trust("new/things")
-        self.index("add", "new/things")
-        self.index("undo")
-        self.assertEqual(self.catalog(), self.before)
-        self.assertFalse((self.personal / "repos/new/things").exists())
-        self.index("add", "new/things")
-        self.assertIn("## new/things", self.catalog())
-
 
 if __name__ == "__main__":
     unittest.main()

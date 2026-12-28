@@ -40,7 +40,6 @@ What users can do. These are the guideline for this project.
 
 - I can say "with humanizer, never change quotes", and it is remembered every time.
 - I can keep my notes when the original skill updates.
-- I can undo my last change.
 
 ## Keep a private copy
 

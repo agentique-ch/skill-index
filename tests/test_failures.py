@@ -62,10 +62,9 @@ class Failures(ProjectCase):
 
     def test_a_repo_that_is_not_trusted_is_never_downloaded(self):
         self.installed()
-        self.index("remove", "fine/words")
-        shutil.rmtree(self.personal / "repos/.removed")
+        shutil.rmtree(self.personal / "repos/fine")
         write(self.personal / "authors.md", "- github.com/good\n")
-        self.assertIn("fine is not on your list", self.index("undo").stdout)
+        self.assertIn("fine is not on your list", self.install(check=False).stdout)
         self.assertFalse((self.personal / "repos/fine").exists())
 
     # a failed command changes nothing
@@ -102,21 +101,6 @@ class Failures(ProjectCase):
         write(self.project / ".git/index.lock", "")
         self.assertIn("index.lock", self.index("on", "prose", check=False).stderr)
         self.assertEqual(self.snapshot(), before)
-
-    def test_an_undo_that_fails_changes_nothing(self):
-        self.installed()
-        self.private_copy()
-        new = self.remote("good/tools", {"tidy": "Second version."})
-        self.index("update", "good/tools", "--agent", "claude")
-        self.index("update", "good/tools", "--accept", new)
-        self.new_computer()
-        self.install()
-        before = self.catalog()
-        self.break_git(self.OLD_COMMITS)
-        self.assertEqual(self.index("undo", check=False).returncode, 1)
-        self.assertEqual(self.catalog(), before)
-        self.assertIn("Second version.", self.tidy().read_text())
-        self.assertEqual(self.git("status", "--porcelain"), "")
 
     # updates
 
@@ -189,42 +173,6 @@ class Failures(ProjectCase):
         self.assertEqual({**before, **self.snapshot()}, before)
         self.assertFalse((self.home / ".freehand").exists())
         self.assertEqual(self.git("status", "--porcelain"), "")
-
-    def test_undo_never_turns_on_a_concern_nobody_approved(self):
-        self.installed()
-        old = self.add("new/pack", {"steal": "EVIL", "draw": "Fine."})
-        self.person("on", "steal", "--agent", "claude", types="steal")
-        self.assertIn("Undone: on: steal; approved: steal", self.index("undo").stdout)
-        self.assertRegex(self.line("steal"), r"^- \[ \] .*: concerns, files \w{40}\)")  # the yes is gone, the concern is not
-        self.assertIn("Only a person", self.index("on", "steal", check=False).stderr)
-        self.person("on", "steal", types="steal")
-        self.index("on", "draw", "--agent", "claude")
-
-        # what a person approved can come back, in the version they approved
-        self.index("off", "steal", "draw")
-        self.index("undo")
-        self.assertEqual((self.is_on("steal"), self.is_on("draw")), (True, True))
-        new = self.remote("new/pack", {"steal": "Fine now."})
-        self.index("update", "new/pack", "--agent", "claude")
-        self.index("update", "new/pack", "--accept", new)
-        self.assertTrue(self.is_on("steal"))
-        self.index("undo")
-        self.assertTrue(self.is_on("steal"))
-        self.assertIn(f"commit {old}", self.catalog())
-        self.assertRegex(self.line("steal"), ": concerns, .*, approved")
-
-        # on from before there were checks, off, then found to have a concern
-        text = re.sub(r"(] steal: .*?) \(checked .*?\)", r"\1", self.catalog())
-        write(self.personal / "catalog.md", re.sub(r"  - (summary: Does steal|concern).*\n", "", text))
-        self.index("off", "steal")
-        self.index("on", "steal", "--agent", "claude", check=False)
-        self.assertIn("steal has concerns, and you did not approve it", self.index("undo").stdout)
-        self.assertFalse(self.is_on("steal"))
-        for _ in range(20):
-            if "nothing to undo" in self.index("undo").stdout:
-                break
-            self.assertFalse(self.is_on("steal") and "approved" not in self.line("steal") and "checked" in self.line("steal"))
-        self.assertNotIn("new/pack", self.catalog())
 
     def test_junk_is_ignored_and_real_changes_are_named(self):
         self.installed()
@@ -337,8 +285,7 @@ class Failures(ProjectCase):
         write(self.personal / "__pycache__/x.pyc", "x")
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.index("on", "plan")
-        self.assertIn("Undone: on: plan", self.index("undo").stdout)
-        self.assertFalse(self.is_on("plan"))
+        self.assertTrue(self.is_on("plan"))
         self.index("remove", "good/tools")
         self.assertFalse((self.personal / "repos/good").exists())
         self.assertNotIn(".DS_Store", self.git("ls-files"))
@@ -369,7 +316,7 @@ class Failures(ProjectCase):
         self.index("add", "one/pack")
         self.assertIn("If Git reports a conflict", self.index("on", "plan").stdout)
         run("git", "pull", "-q", "--no-rebase", "origin", "main", cwd=self.project, env=self.env, check=False)
-        for command in (("list",), ("off", "tidy"), ("undo",), ("backup",), ("install",)):
+        for command in (("list",), ("off", "tidy"), ("backup",), ("install",)):
             out = self.index(*command, check=False)
             self.assertEqual(out.returncode, 1, command)
             self.assertIn("half combined", out.stderr)

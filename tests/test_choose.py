@@ -63,15 +63,12 @@ class Choose(ProjectCase):
         return out.decode()
 
     def test_checklist_saves_ons_and_offs_as_one_change(self):
-        before = self.catalog()
         # the first match for "tidy code" is on, the one for "make a plan" is off and needs ask
         out = self.checklist("/tidy code\n \x1b/make a plan\n \n")
         self.assertIn("On: plan, ask", out)
         self.assertIn("Off: tidy", out)
         self.assertEqual([self.is_on(n) for n in ("ask", "plan", "tidy", "prose")], [True, True, False, False])
         self.assertEqual(self.git("log", "-1", "--format=%s"), "on: plan, ask; off: tidy")
-        self.index("undo")
-        self.assertEqual(self.catalog(), before)
 
     def test_checklist_can_be_cancelled(self):
         before = self.catalog()

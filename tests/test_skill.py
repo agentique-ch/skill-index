@@ -2,7 +2,7 @@ import re
 import subprocess
 import unittest
 
-from helpers import ROOT, ProjectCase
+from helpers import ROOT, World
 
 import index
 import run_prompts
@@ -10,9 +10,8 @@ import run_prompts
 SKILL = (ROOT / "skill/SKILL.md").read_text()
 
 
-class SearchSkill(ProjectCase):
+class SearchSkill(World):
     def test_its_commands_find_the_right_lines(self):
-        self.installed()
         commands = re.findall(r"grep -E [^\n`]*catalog\.md", SKILL)
         self.assertGreaterEqual(len(commands), 2)
         listing, named = commands[0], next(c for c in commands if "NAME" in c)

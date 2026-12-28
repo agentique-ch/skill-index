@@ -1,4 +1,7 @@
+"""A small world for the tests: a home folder, the project, and local repos that stand in for GitHub."""
+import contextlib
 import fcntl
+import io
 import json
 import os
 import pty
@@ -12,48 +15,19 @@ import termios
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-
-
-def write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    return path
-
-
-def skill(folder, name, body="Do it.", description="Use for tests."):
-    return write(Path(folder, "SKILL.md"), f"---\nname: {name}\ndescription: {description}\n---\n\n{body}\n")
-
-
-class TempCase(unittest.TestCase):
-    """A temporary folder, with fake agents first on PATH."""
-
-    def setUp(self):
-        self.tmp = self.folder()
-        self.bin = self.tmp / "bin"
-        self.bin.mkdir()
-        for agent in ("claude", "opencode"):
-            (self.bin / agent).symlink_to(ROOT / "tests/fake_agent.py")
-        old = os.environ["PATH"]
-        os.environ["PATH"] = f"{self.bin}:{old}"
-        self.addCleanup(os.environ.__setitem__, "PATH", old)
-
-    def folder(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        return Path(tmp.name).resolve()
-
-
-def run(*command, cwd=None, env=None, check=True, stdin=subprocess.DEVNULL):
-    done = subprocess.run([str(c) for c in command], cwd=cwd, env=env, stdin=stdin, text=True, capture_output=True)
-    if check and done.returncode:
-        raise AssertionError(f"{command} failed:\n{done.stdout}{done.stderr}")
-    return done
-
+SHARED = tempfile.TemporaryDirectory()  # deleted when the tests end
+WORLD = Path(SHARED.name).resolve() / "world"
+os.environ["HOME"] = str(WORLD / "home")  # before index.py works out where ~/.skill-index is: the real one is never used
+import index  # noqa: E402
 
 PUBLIC = "agentique-ch/skill-index"
+GIT = subprocess.run(["git", "--exec-path"], capture_output=True, text=True).stdout.strip()  # past the slow start of Apple's wrapper
+PROJECT = ("index.py", "install.sh", ".gitignore", "skill/SKILL.md", "security-check.md", "describe.md")
 FAKE_GH = """#!/bin/sh
 # Stands in for GitHub. GH holds: signed-in, and whether repos/<owner>/<repo> is private.
 echo "$@" >> "$GH/log"
@@ -69,64 +43,65 @@ esac
 """
 
 
-SHARED = tempfile.TemporaryDirectory()  # deleted when the tests end
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
 
 
-class ProjectCase(TempCase):
-    """A clone of the public project and a home folder, with local repos standing in for GitHub.
-    Built once, then copied for each test. Always to the same path, because the setup has full paths in it."""
+def skill(folder, name, body="Do it.", description="Use for tests."):
+    return write(Path(folder, "SKILL.md"), f"---\nname: {name}\ndescription: {description}\n---\n\n{body}\n")
 
-    def folder(self):
-        world = Path(SHARED.name).resolve() / "world"
-        world.mkdir()
-        self.addCleanup(shutil.rmtree, world)
-        return world
 
-    def once(self, name, build):
-        """Build a state of the whole folder the first time, and copy it after that."""
-        kept = self.tmp.with_name(name)
-        if kept.exists():
-            shutil.rmtree(self.tmp)
-            shutil.copytree(kept, self.tmp, symlinks=True)
-        else:
-            build()
-            shutil.copytree(self.tmp, kept, symlinks=True)
+def run(*command, cwd=None, check=True, stdin=subprocess.DEVNULL):
+    done = subprocess.run([str(c) for c in command], cwd=cwd, stdin=stdin, text=True, capture_output=True)
+    if check and done.returncode:
+        raise AssertionError(f"{command} failed:\n{done.stdout}{done.stderr}")
+    return done
 
-    def installed(self):
-        """Start from a finished install. Only as the first step of a test: it replaces the whole folder."""
-        def build():
-            self.install()
-            checks = {files: {"skill": skill, "date": "2026-12-25", "agent": "claude", "model": "some-model", "outcome": "nothing found",
-                              "approved": False, "report": []} for skill, files in map(self.hash_of, ("ask", "plan", "tidy", "prose"))}
-            write(self.data / "checks.json", json.dumps(checks))
-            self.git("add", "-A")
-            self.git("commit", "-qm", "checked")
-        self.once("installed", build)
+
+class World(unittest.TestCase):
+    """good/tools has tidy, which is on, ask, and plan, which needs ask. fine/words has prose. Fake agents are first on
+    PATH. The world is built once, then copied to the same path for each test, because the setup has full paths in it."""
 
     def setUp(self):
-        super().setUp()
-        self.home, self.remotes, self.project = self.tmp / "home", self.tmp / "remotes", self.tmp / "project"
-        self.data = self.home / ".skill-index"
-        self.gh = self.tmp / "gh"
-        settings = {f"url.{self.remotes}/.insteadOf": "https://github.com/",
-                    "user.name": "Test", "user.email": "test@example.com", "init.defaultBranch": "main"}
-        self.env = {"HOME": str(self.home), "PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1",
-                    # Apple's Python keeps compiled files in the home folder, so each new home would start slowly
-                    "PYTHONPYCACHEPREFIX": str(self.tmp.with_name("pycache")),
-                    "GH": str(self.gh), "REMOTES": str(self.remotes), "GIT_CONFIG_COUNT": str(len(settings))}
+        self.tmp, self.home, self.data = WORLD, WORLD / "home", WORLD / "home/.skill-index"
+        self.assertEqual(index.DATA, self.data)
+        self.bin, self.gh, self.remotes, self.project = (self.tmp / name for name in ("bin", "gh", "remotes", "project"))
+        settings = {f"url.{self.remotes}/.insteadOf": "https://github.com/", "user.name": "Test",
+                    "user.email": "test@example.com", "init.defaultBranch": "main", "init.templateDir": ""}
+        env = {"PATH": f"{self.bin}:{GIT}:{os.environ['PATH']}", "GIT_CONFIG_NOSYSTEM": "1", "GH": str(self.gh), "TERM": "xterm",
+               "PYTHONPYCACHEPREFIX": str(self.tmp.with_name("pycache")),  # or Apple's Python starts slowly in each new home
+               "REMOTES": str(self.remotes), "GIT_CONFIG_COUNT": str(len(settings))}
         for i, (key, value) in enumerate(settings.items()):
-            self.env.update({f"GIT_CONFIG_KEY_{i}": key, f"GIT_CONFIG_VALUE_{i}": value})
-        self.once("fresh", self.build)
+            env.update({f"GIT_CONFIG_KEY_{i}": key, f"GIT_CONFIG_VALUE_{i}": value})
+        self.patch(mock.patch.dict(os.environ, env))
+        for name in ("VISUAL", "EDITOR"):
+            os.environ.pop(name, None)
+        self.patch(mock.patch.multiple(index, ROOT=self.project, only_one=lambda: None))
+        self.addCleanup(index.stopping.clear)
+        index.written.clear()
+        built = self.tmp.with_name("built")
+        self.addCleanup(shutil.rmtree, self.tmp)
+        if built.exists():
+            run("cp", "-R", built, self.tmp)
+        else:
+            self.build()
+            run("cp", "-R", self.tmp, built)
+
+    def patch(self, patcher):
+        self.addCleanup(patcher.stop)
+        return patcher.start()
 
     def build(self):
-        self.home.mkdir()
-        self.gh.mkdir()
+        for folder in (self.home, self.bin, self.gh):
+            folder.mkdir(parents=True)
+        for agent in ("claude", "opencode"):
+            (self.bin / agent).symlink_to(ROOT / "tests/fake_agent.py")
         write(self.bin / "gh", FAKE_GH).chmod(0o755)
         good = self.remote("good/tools", {"tidy": "Tidy up.", "plan": "Make a plan. Use the **ask** skill.", "ask": "Ask."})
         words = self.remote("fine/words", {"prose": "Fix prose."})
-
-        files = {name: (ROOT / name).read_text() for name in ("index.py", "install.sh", ".gitignore", "skill/SKILL.md", "security-check.md", "describe.md")}
-        self.publish({**files, "README.md": "# The project\n",
+        self.publish({**{name: (ROOT / name).read_text() for name in PROJECT}, "README.md": "# The project\n",
                       "catalog.default.md": f"""# Skills
 
 ## good/tools
@@ -141,91 +116,158 @@ commit {words}
 
 - [ ] prose: fix prose. [writing] → repos/fine/words/skills/prose/SKILL.md
 """})
-        self.clone(PUBLIC)
+        run("git", "clone", "-q", f"https://github.com/{PUBLIC}", self.project)
+        self.cli("install", "--yes", check=True)
+        checks = {files: index.Check(name, "2026-12-25", "claude", "some-model", index.CLEAN)
+                  for name, files in map(self.hash_of, ("ask", "plan", "tidy", "prose"))}
+        write(self.data / "checks.json", index.write_checks(checks))
+        self.git("commit", "-qam", "checked")
+
+    # repos that stand in for GitHub
 
     def publish(self, files):
-        """Commit a new version of the public project, a bare repo like on GitHub."""
+        """Commit a new version of the public project."""
         bare, work = self.remotes / PUBLIC, self.tmp / "author"
         if not bare.exists():
-            run("git", "init", "-q", "--bare", "-b", "main", bare, env=self.env)
-            run("git", "clone", "-q", bare, work, env=self.env)
+            run("git", "init", "-q", "--bare", bare)
+            run("git", "clone", "-q", bare, work)
         for name, text in files.items():
             write(work / name, text)
         for name in ("install.sh", "index.py"):
             (work / name).chmod(0o755)
         for command in (("add", "-A"), ("commit", "-qm", "project"), ("push", "-q", "origin", "HEAD:main")):
-            run("git", *command, cwd=work, env=self.env)
-
-    def clone(self, repo):
-        run("git", "clone", "-q", f"https://github.com/{repo}", self.project, env=self.env)
-
-    def use(self, home):
-        """Go on as the computer with this home folder."""
-        self.home, self.data = home, home / ".skill-index"
-        self.env["HOME"] = str(home)
-
-    def new_computer(self, repo="me/my-skills-data"):
-        """An empty home folder, where the backup was just restored. Returns the old one."""
-        old = self.home
-        self.use(self.tmp / f"home-{len(list(self.tmp.iterdir()))}")
-        self.home.mkdir()
-        self.restored = self.install(f"https://github.com/{repo}", "--yes", check=False)
-        return old
-
-    def private_copy(self):
-        write(self.gh / "signed-in", "")
-        return self.index("backup", "--yes")
-
-    def pushed(self, repo="me/my-skills-data"):
-        return run("git", "rev-parse", "main", cwd=self.remotes / repo, env=self.env).stdout.strip()
+            run("git", *command, cwd=work)
 
     def remote(self, repo, skills, extra=None):
         """Create a repo, or commit a new version of it. Returns the commit."""
         path = self.remotes / repo
         if not path.exists():
             path.mkdir(parents=True)
-            run("git", "init", "-q", cwd=path, env=self.env)
-            run("git", "config", "uploadpack.allowAnySHA1InWant", "true", cwd=path, env=self.env)
+            run("git", "init", "-q", cwd=path)
+            run("git", "config", "uploadpack.allowAnySHA1InWant", "true", cwd=path)
         for name, body in skills.items():
             skill(path / "skills" / name, name, body)
         for name, text in (extra or {}).items():
             write(path / name, text)
-        run("git", "add", "-A", "-f", cwd=path, env=self.env)
-        run("git", "commit", "-qm", "version", cwd=path, env=self.env)
-        return run("git", "rev-parse", "HEAD", cwd=path, env=self.env).stdout.strip()
+        run("git", "add", "-A", "-f", cwd=path)
+        run("git", "commit", "-qm", "version", cwd=path)
+        return run("git", "rev-parse", "HEAD", cwd=path).stdout.strip()
 
-    def install(self, *args, check=True):
-        return run(self.project / "install.sh", *(args or ["--yes"]), env=self.env, check=check)
+    def add(self, repo, skills, extra=None):
+        sha = self.remote(repo, skills, extra)
+        self.cli("add", repo, check=True)
+        return sha
 
-    def index(self, *args, check=True, stdin=subprocess.DEVNULL):
-        return run(sys.executable, self.project / "index.py", *args, env=self.env, check=check, stdin=stdin)
+    # running commands
 
-    def answering(self, *command, on=(), off=(), agent="claude", yes=True, approve=(), interrupt=""):
-        """The command line that runs a command with these answers, see answers.py."""
-        given = {"on": list(on), "off": list(off), "agent": agent, "yes": yes, "approve": list(approve), "interrupt": interrupt}
-        return [sys.executable, ROOT / "tests/answers.py", str(self.project), json.dumps(given), *command]
+    def cli(self, *args, person=False, on=(), off=(), agent="claude", yes=True, approve=(), interrupt="", check=False):
+        """Run a command in this process. With `person` it is in a terminal, and these are the answers."""
+        def tick(sections, one=False):
+            ticked = {id(s) for section in sections for s in section.skills if s.on}
+            ticked |= {id(index.pick(sections, name)[1]) for name in on}
+            return ticked - {id(index.pick(sections, name, prefer_on=True)[1]) for name in off}
 
-    def tick(self, *on, check=True, **answers):
-        """Turn skills on, and others off, in the checklist."""
-        return run(*self.answering(on=on, **answers), env=self.env, check=check)
+        def answer(question):
+            print(question)
+            if interrupt and interrupt in question:
+                raise KeyboardInterrupt
+            if question.startswith("Which agent?"):
+                return str(index.installed().index(agent) + 1) if agent else ""
+            if "[y/N]" in question:
+                return "y" if yes else ""
+            name = re.match(r"Type (\S+) to turn it on anyway", question)[1]
+            return name if name in approve else ""
 
-    def upgrade(self, *repo, check=True, **answers):
-        return run(*self.answering("upgrade", *repo, **answers), env=self.env, check=check)
+        out, err = io.StringIO(), io.StringIO()
+        out.isatty = lambda: person
+        with mock.patch("sys.stdin", SimpleNamespace(isatty=lambda: person)), mock.patch("builtins.input", answer), \
+                mock.patch.object(index, "open_checklist", tick), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = index.main([str(arg) for arg in args])
+            except SystemExit as stop:
+                code = stop.code
+        done = SimpleNamespace(returncode=code, stdout=out.getvalue(), stderr=err.getvalue(), text=out.getvalue() + err.getvalue())
+        if check:
+            self.assertEqual(code, 0, done.text)
+        return done
 
-    def describe(self, name, text, needs=""):
-        """Write a skill's catalog line by hand."""
-        line = self.line(name)
-        rest = re.search(r" → .*", line)[0]
-        new = f"{line[:line.index(': ')]}: {text}{needs and f' (needs {needs})'}{rest}"
-        write(self.data / "catalog.md", self.catalog().replace(line, new))
+    def person(self, *args, **answers):
+        return self.cli(*args, person=True, **answers)
+
+    def tick(self, *on, **answers):
+        return self.person("pick", on=on, **answers)
+
+    def terminal(self, *command, keys=(), kill=20):
+        """Run the real command in a terminal of its own. `keys` holds (text on the screen, what to type then).
+        Returns the exit code and what was on the screen."""
+        ours, theirs = pty.openpty()
+        process = subprocess.Popen([sys.executable, self.project / "index.py", *command], stdin=theirs, stdout=theirs, stderr=theirs,
+                                   start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
+        timer = threading.Timer(kill, process.kill)  # one that waits forever fails here
+        timer.start()
+        os.close(theirs)
+        out, keys, last = b"", list(keys), ""
+        try:
+            while True:
+                if last in ("\x03", "\x04") and not select.select([ours], [], [], 1)[0]:
+                    os.write(ours, last.encode())  # Python misses a Ctrl-C right between its question and its wait
+                    continue
+                try:
+                    data = os.read(ours, 4096)
+                except OSError:  # how Linux says the other side closed
+                    break
+                if not data:
+                    break
+                out += data
+                while keys and keys[0][0].encode() in out:
+                    last = keys.pop(0)[1]
+                    os.write(ours, last.encode())
+            return process.wait(), out.decode()
+        finally:
+            timer.cancel()
+            os.close(ours)
+
+    def break_git(self, pattern):
+        """Make Git fail for commands that match a shell pattern. Returns the way to repair it."""
+        fake = write(self.bin / "git", f'#!/bin/sh\ncase "$*" in {pattern}) echo "no luck" >&2; exit 1;; esac\n'
+                                       f'exec {shutil.which("git")} "$@"\n')
+        fake.chmod(0o755)
+        return fake.unlink
+
+    def break_agent(self, script="exit 1"):
+        (self.bin / "claude").unlink()
+        write(self.bin / "claude", f"#!/bin/sh\n{script}\n").chmod(0o755)
 
     def remove_agents(self, *agents):
         """Hide the fake agents, and real ones if this computer has them."""
         agents = agents or ("claude", "opencode")
         for agent in agents:
             (self.bin / agent).unlink()
-        self.env["PATH"] = ":".join(f for f in self.env["PATH"].split(":")
-                                    if not any(Path(f, agent).exists() for agent in agents))
+        os.environ["PATH"] = ":".join(f for f in os.environ["PATH"].split(":")
+                                      if not any(Path(f, agent).exists() for agent in agents))
+
+    # backup
+
+    def private_copy(self):
+        write(self.gh / "signed-in", "")
+        return self.cli("backup", "--yes", check=True)
+
+    def pushed(self, repo="me/my-skills-data"):
+        return run("git", "rev-parse", "main", cwd=self.remotes / repo).stdout.strip()
+
+    def new_computer(self, repo="me/my-skills-data"):
+        """An empty home folder, where a backup is restored. Returns what that said. The old one is kept for swap()."""
+        self.home.rename(self.tmp / "other")
+        self.home.mkdir()
+        return self.cli("install", f"https://github.com/{repo}", "--yes")
+
+    def swap(self):
+        """Go on at the other computer. Its home folder comes to the same path."""
+        self.home.rename(self.tmp / "now")
+        (self.tmp / "other").rename(self.home)
+        (self.tmp / "now").rename(self.tmp / "other")
+
+    # looking
 
     def calls(self):
         """Every check that ran, as the fake agent saw it."""
@@ -235,94 +277,48 @@ commit {words}
     def checked(self):
         return sorted(call["skill"] for call in self.calls())
 
-    def break_git(self, pattern):
-        """Make Git fail for commands that match a shell pattern. Returns the way to repair it."""
-        fake = write(self.bin / "git", f'#!/bin/sh\ncase "$*" in {pattern}) echo "no luck" >&2; exit 1;; esac\n'
-                                       f'exec {shutil.which("git")} "$@"\n')
-        fake.chmod(0o755)
-        return fake.unlink
+    def git(self, *args):
+        return run("git", *args, cwd=self.data).stdout.strip()
 
-    def add(self, repo, skills, extra=None):
-        """Add a repo with these skills, and return the commit."""
-        sha = self.remote(repo, skills, extra)
-        self.index("add", repo)
-        return sha
+    def assert_saved(self, message=None):
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        if message:
+            self.assertEqual(self.git("log", "-1", "--format=%s"), message)
 
-    def person(self, *args, types):
-        """Run index.py in a terminal and type an answer, like a person would. More answers go on lines of their own."""
-        ours, theirs = pty.openpty()
-        os.write(ours, f"{types}\n".encode())
-        try:
-            return self.index(*args, check=False, stdin=theirs)
-        finally:
-            os.close(ours)
-            os.close(theirs)
-
-    def press(self, *args, key, at):
-        """Run index.py in a terminal of its own, and press Ctrl-C or Ctrl-D once it shows some text. Unlike with person(),
-        Ctrl-C really interrupts it. Returns the exit code and what was on the screen."""
-        ours, theirs = pty.openpty()
-        process = subprocess.Popen([sys.executable, self.project / "index.py", *args], env=self.env, stdin=theirs, stdout=theirs,
-                                   stderr=theirs, start_new_session=True,
-                                   preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
-        timer = threading.Timer(20, process.kill)  # one that waits forever fails here
-        timer.start()
-        os.close(theirs)
-        out, pressed = b"", False
-        try:
-            while True:
-                if pressed and not select.select([ours], [], [], 3)[0]:
-                    os.write(ours, key.encode())  # Python misses a Ctrl-C right between its question and its wait
-                    continue
-                try:
-                    data = os.read(ours, 4096)
-                except OSError:  # how Linux says the other side closed
-                    break
-                if not data:
-                    break
-                out += data
-                if not pressed and at.encode() in out:
-                    os.write(ours, key.encode())
-                    pressed = True
-            return process.wait(), out.decode()
-        finally:
-            timer.cancel()
-            os.close(ours)
-
-    def piped(self, *args, text):
-        return subprocess.run([sys.executable, self.project / "index.py", *args], env=self.env, input=text,
-                              text=True, capture_output=True)
-
-    def is_on(self, name):
-        return f"- [x] {name}: " in self.catalog()
+    def catalog(self):
+        return (self.data / "catalog.md").read_text()
 
     def line(self, name):
-        """A skill's catalog line."""
         return next(line for line in self.catalog().splitlines() if line.startswith("- [") and f"] {name}: " in line)
+
+    def on(self):
+        """The names of the skills that are on."""
+        return re.findall(r"(?m)^- \[x\] (\S+):", self.catalog())
 
     def hash_of(self, name):
         """(its id, Git's hash of its folder in use now)"""
         path = self.line(name).split(" → ")[-1].split("/")
         repo = self.data.joinpath(*path[:3])
-        return f"{path[1]}/{path[2]}/{name}", run("git", "rev-parse", f"HEAD:{'/'.join(path[3:-1])}", cwd=repo, env=self.env).stdout.strip()
+        return f"{path[1]}/{path[2]}/{name}", run("git", "rev-parse", f"HEAD:{'/'.join(path[3:-1])}", cwd=repo).stdout.strip()
 
     def check(self, name):
         """What checks.json says about a skill's present files."""
         return json.loads((self.data / "checks.json").read_text()).get(self.hash_of(name)[1])
 
-    def catalog(self):
-        return (self.data / "catalog.md").read_text()
+    def describe(self, name, text, needs=""):
+        """Write a skill's catalog line by hand."""
+        line = self.line(name)
+        new = f"{line[:line.index(': ')]}: {text}{needs and f' (needs {needs})'} → {line.split(' → ')[-1]}"
+        write(self.data / "catalog.md", self.catalog().replace(line, new))
 
-    def git(self, *args):
-        return run("git", *args, cwd=self.data, env=self.env).stdout.strip()
+    def file(self, repo, name):
+        return self.data / "repos" / repo / "skills" / name / "SKILL.md"
 
-    def snapshot(self):
-        """Every file and link outside Git's own folders."""
+    def snapshot(self, *without):
+        """Every file and link in the home folder and the project, outside Git's own folders."""
         found = {}
         for base in (self.home, self.project):
-            for path in sorted(base.rglob("*")):
-                if {".git", "__pycache__"} & set(path.parts):
-                    continue
-                if path.is_symlink() or path.is_file():
+            for path in base.rglob("*"):
+                if not {".git", "__pycache__", *without} & set(path.parts) and (path.is_symlink() or path.is_file()):
                     found[str(path)] = os.readlink(path) if path.is_symlink() else path.read_bytes()
         return found

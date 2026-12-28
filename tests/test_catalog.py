@@ -1,7 +1,9 @@
 import re
+import tempfile
 import unittest
+from pathlib import Path
 
-from helpers import ROOT, TempCase, skill, write
+from helpers import ROOT, skill, write
 
 import index
 
@@ -97,7 +99,12 @@ class Default(unittest.TestCase):
         self.assertEqual(len(groups), 12)
 
 
-class Reading(TempCase):
+class Reading(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
     def test_lists_each_name_once_and_prefers_skills_folder(self):
         repo = self.tmp / "repo"
         skill(repo, "tidy")

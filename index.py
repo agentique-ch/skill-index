@@ -642,16 +642,23 @@ def save_checks(skills):
         put(CHECKS, write_checks(new))
 
 
+trees = {}  # what fingerprints() found: the files of a commit never change
+
+
 def fingerprints(repo, sha, folders):
     """{key: Git's hash of that folder} for {key: folder} at one version of a repo. A folder that is not there has none.
     Nothing at all if that version is not on this computer."""
-    path = REPOS / repo
+    path, wanted = REPOS / repo, (repo, sha, *map(str, folders.values()))
     if not folders or not (path / ".git").exists():
         return {}
-    names = [f"{sha}^{{commit}}", *(f"{sha}^{{tree}}" if str(f) == "." else f"{sha}:{f}" for f in folders.values())]
-    answers = git("cat-file", "--batch-check", cwd=path, feed="".join(f"{n}\n" for n in names)).splitlines()
-    found = [a.split(" ")[0] if re.fullmatch(r"[0-9a-f]{40} (commit|tree) \d+", a) else "" for a in answers]
-    return dict(zip(folders, found[1:])) if found[0] else {}
+    if wanted not in trees:
+        names = [f"{sha}^{{commit}}", *(f"{sha}^{{tree}}" if str(f) == "." else f"{sha}:{f}" for f in folders.values())]
+        answers = git("cat-file", "--batch-check", cwd=path, feed="".join(f"{n}\n" for n in names)).splitlines()
+        found = [a.split(" ")[0] if re.fullmatch(r"[0-9a-f]{40} (commit|tree) \d+", a) else "" for a in answers]
+        if not found[0]:
+            return {}
+        trees[wanted] = found[1:]
+    return dict(zip(folders, trees[wanted]))
 
 
 def turn_off_refused(sections):
@@ -786,7 +793,7 @@ def pushes_to():
 def backup_address():
     """Where changes are pushed to. Nothing if backup was never set up for the present origin."""
     origin = pushes_to()
-    return origin if origin == git("config", "--local", "skill-index.backup", check=False) else ""
+    return origin if origin and origin == git("config", "--local", "skill-index.backup", check=False) else ""
 
 
 def behind():

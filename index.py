@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DATA = Path.home() / ".skill-index"  # yours, a Git repo of its own, so none of it can end up in the public project
 CATALOG = DATA / "catalog.md"
+CHECKS = DATA / "checks.json"
 REPOS = DATA / "repos"
 SKILL_FOLDERS = (".claude/skills", ".agents/skills", ".freehand/skills")
 REMOVED = REPOS / ".removed"
@@ -60,35 +61,49 @@ def need_person(command):
 
 # --- catalog -----------------------------------------------------------------
 
-CLEAN, CONCERNS, FAILED = "nothing found", "concerns", "failed"
+CLEAN, CONCERNS, FAILED, UNCHECKED = "nothing found", "concerns", "failed", "not checked"
 LINE = re.compile(
     r"- \[(?P<on>[ x])\] (?P<name>[a-z0-9][a-z0-9_-]*): (?P<text>.*?)"
     r"(?: \(needs (?P<needs>[a-z0-9_, -]+)\))?"
-    r"(?: \(checked (?P<date>\d{4}-\d\d-\d\d) by (?P<agent>claude|opencode|nobody)(?: (?P<model>[^\s(),→]+))?: "
-    rf"(?P<outcome>{CLEAN}|{CONCERNS}|{FAILED}), files (?P<files>[0-9a-f]{{40}})(?P<approved>, approved)?\))?"
     r" → (?P<path>[^→]+)")
-REPORT = re.compile(r"  - ((?:summary|concern|not checked|why it failed|catalog line|needs|same job as): .+)")
 UNDESCRIBED = "not described yet"
+PROPOSALS = ("catalog line: ", "needs: ", "same job as: ")  # lines of a report that are only used for a skill without a line
 
 
 @dataclass
 class Check:
-    """What an agent found in a skill. It counts for exactly these files."""
+    """What an agent found in a skill. checks.json has it under Git's hash of the skill's folder, so it counts for
+    exactly those files."""
+    skill: str  # owner/name/skill
     date: str
     agent: str
     model: str
-    outcome: str
-    files: str  # Git's hash of the skill's folder
+    outcome: str  # UNCHECKED for a skill that was on before anything checked it, such as the default ones
     approved: bool = False
-    report: list = field(default_factory=list)  # shown to the user, on lines of their own below the skill
+    report: list = field(default_factory=list)  # shown to the user
 
     @property
     def blocks(self):
-        return self.outcome != CLEAN and not self.approved
+        return self.outcome not in (CLEAN, UNCHECKED) and not self.approved
 
-    def __str__(self):
-        return (f"checked {self.date} by {self.agent}{self.model and f' {self.model}'}: {self.outcome}, files {self.files}"
-                f"{', approved' if self.approved else ''}")
+    @property
+    def counts(self):
+        """Whether there is no need to check these files again. A check that failed is tried again."""
+        return self.outcome in (CLEAN, CONCERNS) or self.approved
+
+
+def read_checks():
+    """{Git's hash of a skill's folder: Check}"""
+    try:
+        return {files: Check(**check) for files, check in json.loads(CHECKS.read_text()).items()} if CHECKS.exists() else {}
+    except (ValueError, TypeError, AttributeError) as error:
+        raise Stop(f"{CHECKS} can't be read: {error}") from error
+
+
+def write_checks(checks):
+    """One check per line, so that Git can combine those of two computers."""
+    lines = ",\n".join(f"{json.dumps(files)}: {json.dumps(asdict(check))}" for files, check in sorted(checks.items()))
+    return f"{{\n{lines}\n}}\n"
 
 
 @dataclass
@@ -98,12 +113,16 @@ class Skill:
     path: str
     on: bool = False
     needs: list = field(default_factory=list)
-    check: Check = None
+    files: str = ""  # Git's hash of its folder, if its repo is on this computer
+    check: Check = None  # of exactly these files
 
     def __str__(self):
         needs = f" (needs {', '.join(self.needs)})" if self.needs else ""
-        check = f" ({self.check})" if self.check else ""
-        return f"- [{'x' if self.on else ' '}] {self.name}: {self.text}{needs}{check} → {self.path}"
+        return f"- [{'x' if self.on else ' '}] {self.name}: {self.text}{needs} → {self.path}"
+
+    @property
+    def id(self):
+        return f"{'/'.join(self.path.split('/')[1:3])}/{self.name}"
 
     @property
     def described(self):
@@ -122,7 +141,7 @@ class Skill:
     @property
     def status(self):
         """What the user should know about its check, in a few words."""
-        if not self.check:
+        if not self.check or self.check.outcome == UNCHECKED:
             return " (not checked)" if self.on else ""
         what = {CLEAN: "", CONCERNS: "concerns", FAILED: "check failed"}[self.check.outcome]
         return what and f" ({what}{', approved' if self.check.approved else ''})"
@@ -150,9 +169,7 @@ class Section:
         parts = [f"## {self.repo}", *self.info]
         if self.skills:
             parts.append("")
-        for skill in self.skills:
-            parts += [str(skill), *(f"  - {line}" for line in (skill.check.report if skill.check else []))]
-        return "\n".join(parts)
+        return "\n".join([*parts, *map(str, self.skills)])
 
 
 def parse(text):
@@ -167,15 +184,10 @@ def parse(text):
             head.append(line)
         elif line.startswith("- ["):
             match = LINE.fullmatch(line)
-            if not match or re.search(r"\(checked\b", match["text"]):
+            if not match:
                 raise Stop(f"catalog line {number} is not in the right format:\n  {line}")
             needs = [n.strip() for n in (match["needs"] or "").split(",") if n.strip()]
-            check = Check(match["date"], match["agent"], match["model"] or "", match["outcome"], match["files"],
-                          bool(match["approved"])) if match["files"] else None
-            sections[-1].skills.append(Skill(match["name"], match["text"], match["path"], match["on"] == "x", needs, check))
-        elif REPORT.fullmatch(line):
-            if sections[-1].skills and sections[-1].skills[-1].check:
-                sections[-1].skills[-1].check.report.append(line[4:])
+            sections[-1].skills.append(Skill(match["name"], match["text"], match["path"], match["on"] == "x", needs))
         elif line.strip():
             sections[-1].info.append(line)
     for section in sections:
@@ -412,10 +424,10 @@ def read_line(line, catalog):
     return [f"{what}: {part}" for what, part in parts.items() if part]
 
 
-def check_skill(agent, skill, folder, files, path, catalog=None):
-    check = Check(str(datetime.date.today()), "nobody", "", FAILED, files)
+def check_skill(agent, skill, folder, path, catalog=None):
+    check = Check(skill.id, str(datetime.date.today()), "nobody", "", FAILED)
     try:
-        prompt, code = make_prompt(skill.name, read_files(folder, files, path), catalog)
+        prompt, code = make_prompt(skill.name, read_files(folder, skill.files, path), catalog)
         if not agent:
             raise Stop("neither Claude Code nor OpenCode 2 is installed")
         check.agent = agent
@@ -427,7 +439,7 @@ def check_skill(agent, skill, folder, files, path, catalog=None):
 
 
 def run_checks(agent, todo, sections=()):
-    """Check skills, three at once, and put the result on each. `todo` holds (skill, folder, files, repo on disk). With
+    """Check skills, three at once, and put the result on each. `todo` holds (skill, folder, repo on disk). With
     the catalog's sections, a skill without a line of its own gets one proposed."""
     # Of a skill that is not described only the name is given: its author's words could speak to the checker.
     known = {s.name: s.short if s.described else "" for section in sections for s in section.skills}
@@ -453,7 +465,8 @@ def run_checks(agent, todo, sections=()):
 
 def told(skill):
     """What the check of a skill found, for the user."""
-    check, lines = skill.check, [re.sub(r"^(summary|concern|why it failed): ", "", line) for line in skill.check.report]
+    check, lines = skill.check, [re.sub(r"^(summary|concern|why it failed): ", "", line) for line in skill.check.report
+                    if not (skill.described and line.startswith(PROPOSALS))]
     what = {CLEAN: "nothing found", CONCERNS: "the check has concerns", FAILED: "the check failed"}[check.outcome]
     return "\n  ".join([f"{skill.name}: {what}{', and you approved it' if check.approved else ''}", *lines])
 
@@ -547,11 +560,35 @@ def prepare(address=""):
         print(f"Copied your choices from {hide_password(address) or old} to {DATA}. The old copy was not changed.")
 
 
+OLD_CHECK = re.compile(
+    r" \(checked (?P<date>\d{4}-\d\d-\d\d) by (?P<agent>claude|opencode|nobody)(?: (?P<model>[^\s(),→]+))?: "
+    rf"(?P<outcome>{CLEAN}|{CONCERNS}|{FAILED}), files (?P<files>[0-9a-f]{{40}})(?P<approved>, approved)?\)(?= → )")
+
+
 def move_over(old, new):
-    """Copy an older version's choices. Fails before anything is in place if its catalog can't be read."""
-    text = (old / "catalog.md").read_bytes().decode("utf-8", "replace")
-    parse(text)
+    """Copy an older version's choices. It had each check on the skill's catalog line, and its report below that. Fails
+    before anything is in place if its catalog can't be read."""
+    lines, found, report = [], {}, []
+    for line in (old / "catalog.md").read_bytes().decode("utf-8", "replace").split("\n"):
+        if line.startswith("- ["):
+            check, report = OLD_CHECK.search(line), []
+            if not check and re.search(r"\(checked\b", line):
+                raise Stop(f"this line in {old / 'catalog.md'} is not in the right format:\n  {line}")
+            if check:
+                found[line.split(" → ")[-1]] = (check, report)
+            line = OLD_CHECK.sub("", line)
+        elif re.match(r"  - (summary|concern|not checked|why it failed|catalog line|needs|same job as): ", line):
+            report.append(line[4:])
+            continue
+        lines.append(line)
+    text, checks = "\n".join(lines), {}
+    for skill in (s for section in parse(text)[1] for s in section.skills if s.path in found):
+        check, report = found[skill.path]
+        checks[check["files"]] = Check(skill.id, check["date"], check["agent"], check["model"] or "", check["outcome"],
+                                       bool(check["approved"]), report)
     (new / "catalog.md").write_text(text)
+    if checks:
+        (new / "checks.json").write_text(write_checks(checks))
     for name in ("notes", "repos"):
         if (old / name).is_dir():
             shutil.copytree(old / name, new / name, symlinks=True, dirs_exist_ok=True,
@@ -580,7 +617,13 @@ def check_data():
 def load():
     if not CATALOG.exists():
         raise Stop(f"nothing is installed yet. Run {ROOT / 'install.sh'}")
-    return parse(CATALOG.read_bytes().decode("utf-8", "replace"))
+    (head, sections), checks = parse(CATALOG.read_bytes().decode("utf-8", "replace")), read_checks()
+    for section in sections:
+        hashes = fingerprints(section.repo, section.commit, {s.name: section.folder(s) for s in section.skills})
+        for skill in section.skills:
+            skill.files = hashes.get(skill.name, "")
+            skill.check = checks.get(skill.files)
+    return head, sections
 
 
 def put(file, text):
@@ -598,14 +641,24 @@ def put(file, text):
 def save(head, sections):
     text = render(head, sections)
     parse(text)  # never write a catalog that can't be read back
-    put(CATALOG, text)
+    if not CATALOG.exists() or CATALOG.read_text() != text:
+        put(CATALOG, text)
+    save_checks(s for section in sections for s in section.skills)
+
+
+def save_checks(skills):
+    """Keep the checks of these skills. Those of other files stay, so going back to a version needs no new check."""
+    old = read_checks()
+    new = {**old, **{s.files: s.check for s in skills if s.files and s.check}}
+    if new != old:
+        put(CHECKS, write_checks(new))
 
 
 def fingerprints(repo, sha, folders):
     """{key: Git's hash of that folder} for {key: folder} at one version of a repo. A folder that is not there has none.
     Nothing at all if that version is not on this computer."""
     path = REPOS / repo
-    if not folders or not on_disk(path):
+    if not folders or not (path / ".git").exists():
         return {}
     names = [f"{sha}^{{commit}}", *(f"{sha}^{{tree}}" if str(f) == "." else f"{sha}:{f}" for f in folders.values())]
     answers = git("cat-file", "--batch-check", cwd=path, feed="".join(f"{n}\n" for n in names)).splitlines()
@@ -614,27 +667,20 @@ def fingerprints(repo, sha, folders):
 
 
 def turn_off_refused(sections):
-    """Turn off skills with a concern nobody approved, or with other files than those that were checked. Combining two
-    computers or a hand edit can leave them on. Also forgets checks of other files. Returns whether anything
-    changed."""
-    wrong = False
-    for section in sections:
-        checked = {s.name: section.folder(s) for s in section.skills if s.check}
-        files = fingerprints(section.repo, section.commit, checked)
-        for skill in section.skills:
-            changed = skill.name in files and files[skill.name] != skill.check.files
-            if changed:
-                skill.check, wrong = None, True
-            if not skill.on:
-                continue
-            if changed:
-                why = "is not the version that was checked"
-            elif skill.check and skill.check.blocks:
-                why = f"{'has concerns' if skill.check.outcome == CONCERNS else 'could not be checked'}, and you did not approve it"
-            else:
-                continue
-            skill.on, wrong = False, True
-            print(f"! {skill.name} {why}, so it is off now.")
+    """Turn off skills with a concern nobody approved, or whose files are not those that were checked. Combining two
+    computers or a hand edit can leave them on. Returns whether anything changed."""
+    known, wrong = {check.skill for check in read_checks().values()}, False
+    for skill in (s for section in sections for s in section.skills if s.on and s.files):
+        if skill.check and not skill.check.blocks:
+            continue
+        wrong = True
+        if not skill.check and skill.id not in known:  # on from the start. From now on only with these files
+            skill.check = Check(skill.id, str(datetime.date.today()), "nobody", "", UNCHECKED)
+            continue
+        why = ("is not the version that was checked" if not skill.check else
+               f"{'has concerns' if skill.check.outcome == CONCERNS else 'could not be checked'}, and you did not approve it")
+        skill.on = False
+        print(f"! {skill.name} {why}, so it is off now.")
     return wrong
 
 
@@ -949,7 +995,7 @@ def set_up(yes):
 def cmd_install(args):
     missing = match_repos(load()[1])
     check_approvals()  # again, now that every repo is here
-    commit("check: turned off what was not checked")
+    commit("check: what is on")
     set_up(args.yes)
     origin = pushes_to()
     if not origin:
@@ -1041,27 +1087,26 @@ def version(repo, sha):
 
 
 def read_version(section, sha, path):
-    """Make a section describe the version in this folder. Keeps what the user chose, and the checks of files that did
-    not change. Returns the skills that are on and did change, as {name: (skill, folder, files)}."""
-    repo, old = section.repo, {s.name: s for s in section.skills}
+    """Make a section describe the version in this folder. Keeps what the user chose. Returns the skills that are on and
+    have changed files without a check, as [(skill, folder)]."""
+    repo, old, checks = section.repo, {s.name: s for s in section.skills}, read_checks()
     folders = find_skills(path)
-    before = fingerprints(repo, section.commit, {n: section.folder(s) for n, s in old.items()})
     after = fingerprints(repo, sha, {n: f.relative_to(path) for n, f in folders.items()})
-    section.skills, changed = [], {}
+    section.skills, todo = [], []
     for name, folder in folders.items():
         file = folder / "SKILL.md"
         skill = old.get(name) or Skill(name, quote_author(front_matter(file)["description"]), "")
         skill.path = f"repos/{repo}/{file.relative_to(path)}"
-        if skill.check and skill.check.files != after[name]:
-            skill.check = None
-        if skill.on and not skill.check and before.get(name) != after[name]:
-            changed[name] = (skill, folder, after[name])
+        changed = skill.files != after[name]
+        skill.files, skill.check = after[name], checks.get(after[name])
+        if skill.on and changed and not (skill.check and skill.check.counts):
+            todo.append((skill, folder))
         section.skills.append(skill)
     for name, skill in old.items():
         if skill.on and name not in folders:
             print(f"! {name} was on, but the author removed it.")
     section.info = [f"commit {sha}"]
-    return changed
+    return todo
 
 
 def cmd_add(args):
@@ -1101,11 +1146,6 @@ def cmd_remove(args):
     print(f"Removed {section.repo}. Your rules for its skills are kept.")
 
 
-def saved_checks(repo, sha):
-    """The file with the checks of a version, inside the clone's own Git folder. So a no costs no second check later."""
-    return REPOS / repo / ".git" / f"check-{sha}.json"
-
-
 def used_outside(section, shown, sha):
     """Changed files that no check reads, but that a skill that is on uses: {file: [skills]}. A skill uses a file if its
     check said so, or if one of its own files has the path."""
@@ -1129,22 +1169,19 @@ def used_outside(section, shown, sha):
 def show_update(section, sha, agent):
     """Check and show a version. Returns the section at that version, and the agent that was picked, so the user is
     asked once."""
-    path, file = REPOS / section.repo, saved_checks(section.repo, sha)
+    path = REPOS / section.repo
     shown = copy.deepcopy(section)
+    before = {s.name: s.files for s in section.skills}
     with version(section.repo, sha) as new_files:
-        changed = read_version(shown, sha, new_files)
-        saved = {n: Check(**c) for n, c in json.loads(file.read_text()).items()} if file.exists() else {}
-        for name, (skill, *_) in changed.items():
-            # a check that failed is tried again, but a concern stays until the files change
-            skill.check = saved[name] if name in saved and saved[name].outcome != FAILED else None
-        todo = [found for found in changed.values() if not found[0].check]
+        todo = read_version(shown, sha, new_files)
         if todo:
-            agent = agent or pick_agent([skill.name for skill, *_ in todo])
+            agent = agent or pick_agent([skill.name for skill, _ in todo])
             run_checks(agent, [(*found, path) for found in todo])
-    file.write_text(json.dumps({**{n: asdict(c) for n, c in saved.items()},
-                                **{n: asdict(skill.check) for n, (skill, *_) in changed.items()}}))
-    for skill, *_ in changed.values():
-        print(told(skill))
+            save_checks(skill for skill, _ in todo)
+            commit(f"check: {section.repo}")  # kept, so a no costs no second check later
+    for skill in shown.skills:
+        if skill.on and skill.check and skill.files != before[skill.name]:
+            print(told(skill))
 
     old, new = ({s.name: some.folder(s) for s in some.skills} for some in (section, shown))
     for title, found in (("New skills", set(new) - set(old)), ("Removed skills", set(old) - set(new))):
@@ -1259,7 +1296,6 @@ def use_line(sections, skill):
     for other in (s for section in sections for s in section.skills if s.name in same.split(", ")):
         add_same_job(skill, other.name)
         add_same_job(other, skill.name)
-    skill.check.report = [r for r in skill.check.report if not r.startswith(("catalog line: ", "needs: ", "same job as: "))]
 
 
 def add_same_job(skill, name):
@@ -1286,18 +1322,16 @@ def switch(head, sections, picked, gone):
             if changed:
                 raise Stop(f"files in {REPOS / section.repo} were changed, so they are not what would be checked. "
                            "Undo these changes first:\n  " + "\n  ".join(changed[:10]))
-        turn_off_refused(sections)  # a repo that moved just now can hold other files
         wanted, todo = [(sec, sk) for sec, sk in needed if not sk.on], []
         for section, skill in wanted:
             path, folder = REPOS / section.repo, section.folder(skill)
-            files = fingerprints(section.repo, section.commit, {"": folder}).get("")
-            if not files:
+            if not skill.files:  # its repo was only downloaded just now
+                skill.files = fingerprints(section.repo, section.commit, {"": folder}).get("", "")
+                skill.check = read_checks().get(skill.files)
+            if not skill.files:
                 raise Stop(f"{skill.name} is not in {section.repo} at this version.")
-            if skill.check and skill.check.files != files:
-                skill.check = None
-            if not any(skill is s for s in tried) and (
-                    not skill.check or skill.check.outcome == FAILED and not skill.check.approved):
-                todo.append((skill, path / folder, files, path))
+            if not any(skill is s for s in tried) and not (skill.check and skill.check.counts):
+                todo.append((skill, path / folder, path))
         if not todo:
             break
         if agent is None:

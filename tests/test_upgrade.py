@@ -16,22 +16,24 @@ class Upgrade(ProjectCase):
         return (self.data / "repos/good/tools/skills/tidy/SKILL.md").read_text()
 
     def test_shows_checks_and_changes_and_changes_nothing(self):
-        disk, commit = self.snapshot(), self.git("rev-parse", "HEAD")
+        disk = self.snapshot()
         out = self.upgrade("good/tools", yes=False).stdout
         for part in ("tidy: nothing found", "New skills: fresh", "+Tidy up twice.", "-Tidy up.",
                      "You can't go back", "Kept the old version"):
             self.assertIn(part, out)
         self.assertLess(out.index("tidy: nothing found"), out.index("+Tidy up twice."))
-        self.assertEqual((self.snapshot(), self.git("rev-parse", "HEAD")), (disk, commit))
+        checks = str(self.data / "checks.json")
+        self.assertEqual({**self.snapshot(), checks: 0}, {**disk, checks: 0})
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_accepting_keeps_choices_and_notes(self):
         self.upgrade("good/tools")
         self.assertIn("Tidy up twice.", self.tidy())
         self.assertIn(f"commit {self.new}\n", self.catalog())
-        self.assertRegex(self.line("tidy"), r"^- \[x\] tidy: tidy code. \[clean\] \(checked .* by claude fake-model: nothing found")
-        self.assertNotIn("checked", self.line("ask"))  # it is off, and changed
-        self.assertIn("(checked 2026-12-25 by claude some-model", self.line("plan"))
+        self.assertTrue(self.line("tidy").startswith("- [x] tidy: tidy code. [clean] →"))
+        self.assertEqual(self.check("tidy")["model"], "fake-model")
+        self.assertIsNone(self.check("ask"))  # it is off, and changed
+        self.assertEqual(self.check("plan")["model"], "some-model")
         self.assertRegex(self.catalog(), r"- \[ \] fresh: not described yet")
         self.assertIn("never touch tests", (self.data / "notes/tidy.md").read_text())
         self.assertIn("up to date", self.upgrade("good/tools", yes=False).stdout)

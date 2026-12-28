@@ -94,7 +94,14 @@ class ProjectCase(TempCase):
 
     def installed(self):
         """Start from a finished install. Only as the first step of a test: it replaces the whole folder."""
-        self.once("installed", self.install)
+        def build():
+            self.install()
+            checks = {files: {"skill": skill, "date": "2026-12-25", "agent": "claude", "model": "some-model", "outcome": "nothing found",
+                              "approved": False, "report": []} for skill, files in map(self.hash_of, ("ask", "plan", "tidy", "prose"))}
+            write(self.data / "checks.json", json.dumps(checks))
+            self.git("add", "-A")
+            self.git("commit", "-qm", "checked")
+        self.once("installed", build)
 
     def setUp(self):
         super().setUp()
@@ -118,9 +125,6 @@ class ProjectCase(TempCase):
         good = self.remote("good/tools", {"tidy": "Tidy up.", "plan": "Make a plan. Use the **ask** skill.", "ask": "Ask."})
         words = self.remote("fine/words", {"prose": "Fix prose."})
 
-        def checked(repo, name):
-            files = run("git", "rev-parse", f"HEAD:skills/{name}", cwd=self.remotes / repo, env=self.env).stdout.strip()
-            return f"(checked 2026-12-25 by claude some-model: nothing found, files {files}) → repos/{repo}/skills/{name}/SKILL.md"
         files = {name: (ROOT / name).read_text() for name in ("index.py", "install.sh", ".gitignore", "skill/SKILL.md", "security-check.md", "describe.md")}
         self.publish({**files, "README.md": "# The project\n",
                       "catalog.default.md": f"""# Skills
@@ -128,14 +132,14 @@ class ProjectCase(TempCase):
 ## good/tools
 commit {good}
 
-- [ ] ask: ask questions. [question] {checked("good/tools", "ask")}
-- [ ] plan: make a plan. [plan] (needs ask) {checked("good/tools", "plan")}
-- [x] tidy: tidy code. [clean] {checked("good/tools", "tidy")}
+- [ ] ask: ask questions. [question] → repos/good/tools/skills/ask/SKILL.md
+- [ ] plan: make a plan. [plan] (needs ask) → repos/good/tools/skills/plan/SKILL.md
+- [x] tidy: tidy code. [clean] → repos/good/tools/skills/tidy/SKILL.md
 
 ## fine/words
 commit {words}
 
-- [ ] prose: fix prose. [writing] {checked("fine/words", "prose")}
+- [ ] prose: fix prose. [writing] → repos/fine/words/skills/prose/SKILL.md
 """})
         self.clone(PUBLIC)
 
@@ -211,7 +215,7 @@ commit {words}
     def describe(self, name, text, needs=""):
         """Write a skill's catalog line by hand."""
         line = self.line(name)
-        rest = re.search(r"(?: \(checked .*?\))? → .*", line)[0]
+        rest = re.search(r" → .*", line)[0]
         new = f"{line[:line.index(': ')]}: {text}{needs and f' (needs {needs})'}{rest}"
         write(self.data / "catalog.md", self.catalog().replace(line, new))
 
@@ -295,6 +299,16 @@ commit {words}
     def line(self, name):
         """A skill's catalog line."""
         return next(line for line in self.catalog().splitlines() if line.startswith("- [") and f"] {name}: " in line)
+
+    def hash_of(self, name):
+        """(its id, Git's hash of its folder in use now)"""
+        path = self.line(name).split(" → ")[-1].split("/")
+        repo = self.data.joinpath(*path[:3])
+        return f"{path[1]}/{path[2]}/{name}", run("git", "rev-parse", f"HEAD:{'/'.join(path[3:-1])}", cwd=repo, env=self.env).stdout.strip()
+
+    def check(self, name):
+        """What checks.json says about a skill's present files."""
+        return json.loads((self.data / "checks.json").read_text()).get(self.hash_of(name)[1])
 
     def catalog(self):
         return (self.data / "catalog.md").read_text()

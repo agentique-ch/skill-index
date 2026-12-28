@@ -217,19 +217,15 @@ class Backup(ProjectCase):
         self.assertIn("Not approved", self.tick("steal", check=False).stderr)
         self.assertEqual(self.git("status", "--porcelain"), "")
 
-    def test_a_concern_survives_a_solved_conflict(self):
+    def test_a_concern_survives_combining_two_computers(self):
         first, second = self.two_computers("EVIL")
         self.use(first)
         self.tick("steal", check=False)
         self.use(second)
         self.describe("steal", "steal things. [x]")
         self.index("tell", "tidy", "x")
-        self.assertNotEqual(self.pull().returncode, 0)
-        self.assertIn("half combined", self.index("tell", "ask", "x", check=False).stderr)
-        lines = [line for line in self.catalog().splitlines() if not line.startswith(("<<<", "===", ">>>", "- [ ] steal: steal things"))]
-        write(self.data / "catalog.md", "\n".join(lines).replace("- [ ] steal", "- [x] steal") + "\n")
-        self.git("add", "catalog.md")
-        self.git("commit", "-q", "--no-edit")
+        self.assertEqual(self.pull().returncode, 0)
+        write(self.data / "catalog.md", self.catalog().replace("- [ ] steal", "- [x] steal"))
         self.assertTrue(self.is_on("steal"))
         self.assertIn("steal has concerns, and you did not approve it", self.index("tell", "ask", "x").stdout)
         self.assertFalse(self.is_on("steal"))

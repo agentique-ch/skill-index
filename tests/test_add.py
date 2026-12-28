@@ -31,7 +31,7 @@ class Add(ProjectCase):
         self.assertIn("All its skills are off", out)
         section = self.catalog().split("## new/things\n")[1]
         self.assertTrue(section.startswith(f"commit {self.commit}\n\n- [ ] draw: "))
-        self.assertNotRegex(section, r"\[x\]|checked")
+        self.assertNotRegex(section, r"\[x\]")
         self.assertIn('the author says "Use for tests."', section)
         self.assertIn("already added", self.index("add", "new/things", check=False).stderr)
 

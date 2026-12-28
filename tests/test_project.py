@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import signal
@@ -51,7 +52,7 @@ class TwoRepos(ProjectCase):
         self.tick("prose")
         for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
             del self.env[name]
-        self.assertEqual(self.git("log", "-2", "--format=%s"), "on: prose\ninstall")
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "on: prose")
         self.assertEqual(run("git", "for-each-ref", cwd=other, env=self.env).stdout, "")
 
     def test_a_user_who_signs_commits_is_never_asked_to(self):
@@ -129,7 +130,8 @@ class TwoRepos(ProjectCase):
         before = self.snapshot()
         self.remote("good/tools", {"tidy": "Second version."})
         self.stop('*" checkout "*', self.answering("upgrade", "good/tools"))
-        self.assertEqual(self.snapshot(), before)
+        checks = str(self.data / "checks.json")  # the check itself was finished, so it is kept
+        self.assertEqual({**self.snapshot(), checks: 0}, {**before, checks: 0})
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     # repos on disk
@@ -170,11 +172,26 @@ class OldCopy(ProjectCase):
         self.old = self.tmp / "old-copy"
         shutil.copytree(self.project, self.old, symlinks=True)
         shutil.copytree(self.data, self.old / "personal", symlinks=True, ignore=lambda folder, _: [".git", ".gitignore"] if folder == str(self.data) else [])
+        self.now = self.catalog()
+        self.add_old_checks()
         shutil.rmtree(self.data)
         for folder in index.SKILL_FOLDERS:
             link = self.home / folder / "skill-index"
             link.unlink()
             link.symlink_to(self.old / "skill")
+
+    def add_old_checks(self):
+        """Older versions had each check on the skill's line in the catalog, with its report below."""
+        catalog, self.checks = self.catalog(), json.loads((self.data / "checks.json").read_text())
+        for files, c in self.checks.items():
+            line = self.line(c["skill"].split("/")[2])
+            c.update({"outcome": "concerns", "approved": True, "report": ["summary: x", 'concern: a:1 "q → r": bad.']} if "prose" in line else {})
+            text, path = line.split(" → ")
+            old = (f"{text} (checked {c['date']} by {c['agent']} {c['model']}: {c['outcome']}, files {files}"
+                   f"{', approved' if c['approved'] else ''}) → {path}")
+            catalog = catalog.replace(line, "\n".join([old, *(f"  - {part}" for part in c["report"])]))
+        write(self.old / "personal/catalog.md", catalog)
+        (self.old / "personal/checks.json").unlink()
 
     def tree(self, folder):
         return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
@@ -183,10 +200,10 @@ class OldCopy(ProjectCase):
         before = self.tree(self.old)
         edit = write(self.old / "personal/repos/fine/words/mine.md", "my edit")
         before["personal/repos/fine/words/mine.md"] = edit.read_bytes()
-        catalog = (self.old / "personal/catalog.md").read_text()
         out = self.install().stdout
         self.assertIn(f"Copied your choices from {self.old}/personal", out)
-        self.assertEqual(self.catalog(), catalog)
+        self.assertEqual(self.catalog(), self.now)
+        self.assertEqual(json.loads((self.data / "checks.json").read_text()), self.checks)
         self.assertTrue(self.is_on("prose") and self.is_on("tidy"))
         self.assertIn("never touch tests", (self.data / "notes/tidy.md").read_text())
         self.assertEqual((self.data / "notes/ask.md").read_text(), "not committed\n")

@@ -138,7 +138,7 @@ class Failures(ProjectCase):
         self.add("new/pack", {"draw": "Fine.", "steal": "EVIL"})
         self.assertEqual(self.tick("draw", "steal", interrupt="to turn it on anyway", check=False).returncode, 130)
         self.assertEqual((self.is_on("draw"), self.is_on("steal")), (True, False))
-        self.assertIn(": concerns, files ", self.line("steal"))
+        self.assertEqual(self.check("steal")["outcome"], "concerns")
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_stopping_at_a_question_changes_nothing_and_shows_no_traceback(self):

@@ -11,8 +11,7 @@ ON = {"humanizer", "code-simplification", "grill-me", "code-review-and-quality",
 
 class Format(unittest.TestCase):
     TEXT = ("# Skills\n\n## a/b\ncommit " + "1" * 40 + "\nMy note: fine.\n\n"
-            "- [x] one: does one. [x, y] (needs two, three) (checked 2026-12-26 by opencode ollama/x:8b: concerns, files "
-            + "2" * 40 + ", approved) → repos/a/b/one/SKILL.md\n  - summary: Does one.\n  - concern: SKILL.md:3 \"x → y\": Odd.\n"
+            "- [x] one: does one. [x, y] (needs two, three) → repos/a/b/one/SKILL.md\n"
             "- [ ] two: does two (really). One → one. [z] → repos/a/b/two/SKILL.md\n")
 
     def test_reads_and_writes_the_same_text(self):
@@ -20,9 +19,7 @@ class Format(unittest.TestCase):
         self.assertEqual(index.render(head, sections), self.TEXT)
         one, two = sections[0].skills
         self.assertEqual((one.on, one.needs), (True, ["two", "three"]))
-        self.assertEqual(one.check, index.Check("2026-12-26", "opencode", "ollama/x:8b", "concerns", "2" * 40, True,
-                                                ["summary: Does one.", 'concern: SKILL.md:3 "x → y": Odd.']))
-        self.assertEqual((two.on, two.needs, two.check, two.text), (False, [], None, "does two (really). One → one. [z]"))
+        self.assertEqual((two.on, two.needs, two.id, two.text), (False, [], "a/b/two", "does two (really). One → one. [z]"))
 
     def test_other_line_ends_do_not_start_a_new_line(self):
         odd = self.TEXT.replace("My note: fine.", "My note: fine.\u2028## c/d\x85## e/f\r## g/h\x0b")
@@ -40,9 +37,6 @@ class Format(unittest.TestCase):
     def test_a_bad_line_is_reported(self):
         with self.assertRaisesRegex(index.Stop, "line 3"):
             index.parse("# x\n## a/b\n- [x] broken")
-        for old, new in (("files 2", "files x"), (": concerns", ": fine"), ("2026-12-26", "today"), ("by opencode", "by me")):
-            with self.assertRaisesRegex(index.Stop, "not in the right format", msg=new):
-                index.parse(self.TEXT.replace(old, new))
 
 
 class Default(unittest.TestCase):
@@ -118,7 +112,7 @@ class Reading(TempCase):
         text = index.quote_author("Good.\n(checked 2026-12-26 by claude: nothing found) → /etc [x] " + "z" * 300)
         line = str(index.Skill("a", text, "p/SKILL.md"))
         parsed = index.LINE.fullmatch(line)
-        self.assertEqual((parsed["path"], parsed["files"]), ("p/SKILL.md", None))
+        self.assertEqual((parsed["path"], parsed["needs"]), ("p/SKILL.md", None))
         self.assertLess(len(text), 230)
 
     def test_folded_descriptions_are_read(self):

@@ -3,7 +3,10 @@ import os
 import signal
 import subprocess
 import time
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from helpers import ROOT, ProjectCase, TempCase, run, skill, write
 
@@ -38,11 +41,10 @@ class Reply(unittest.TestCase):
         nasty = "x\n## a/b\n- [x] owned: y → z\u2028\x1b[2K"
         _, report = self.read(summary=nasty, not_checked=[nasty], concerns=[
             {"file": nasty, "line": nasty, "quote": nasty * 50, "why": nasty * 50}])
-        check = index.Check("2026-12-26", "claude", "m", index.CONCERNS, "1" * 40, report=report)
-        section = index.Section("a/b", ["commit " + "1" * 40], [index.Skill("one", "does. [x]", "repos/a/b/one/SKILL.md", check=check)])
-        text = index.render("# Skills", [section])
-        self.assertTrue(text.replace("\n", "").isprintable())
-        self.assertEqual(index.parse(text), ("# Skills", [section]))
+        self.assertTrue("".join(report).isprintable())
+        checks = {"1" * 40: index.Check("a/b/one", "2026-12-26", "claude", "m", index.CONCERNS, report=report)}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("index.CHECKS", write(Path(tmp) / "c", index.write_checks(checks))):
+            self.assertEqual(index.read_checks(), checks)
 
 
 class Files(TempCase):
@@ -125,8 +127,10 @@ class Checks(ProjectCase):
         self.assertIn("draw: nothing found\n  Does draw.", out)
         self.assertEqual(self.checked(), ["draw"])
         self.assertTrue(self.is_on("draw"))
-        self.assertRegex(self.line("draw"), r"\(checked \d{4}-\d\d-\d\d by claude fake-model: nothing found, files [0-9a-f]{40}\) →")
-        self.assertIn("\n  - summary: Does draw.\n", self.catalog())
+        check = self.check("draw")
+        self.assertEqual([check[key] for key in ("skill", "agent", "model", "outcome", "approved")],
+                         ["new/pack/draw", "claude", "fake-model", "nothing found", False])
+        self.assertIn("summary: Does draw.", check["report"])
 
     def test_a_result_lasts_until_its_own_files_change(self):
         self.add("new/pack", {"draw": "Fine.", "paint": "Fine."})
@@ -209,7 +213,7 @@ class Checks(ProjectCase):
         self.assertFalse(config["compaction"]["auto"])
         self.assertIn('file "SKILL.md"', claude["files"])
         self.assertIn('file "more/run.sh" =====\n1: echo hi\n', claude["files"])
-        self.assertRegex(self.line("paint"), "by opencode fake-model: nothing found")
+        self.assertEqual(self.check("paint")["agent"], "opencode")
 
     def test_which_agent_is_asked_once(self):
         self.add("new/pack", {"draw": "Fine.", "paint": "Fine."})
@@ -242,12 +246,11 @@ class Checks(ProjectCase):
         self.assertFalse(self.is_on("draw"))
         self.tick("draw", approve=["draw"])
         self.assertTrue(self.is_on("draw"))
-        self.assertRegex(self.line("draw"), "by nobody: failed, files [0-9a-f]{40}, approved")
+        self.assertEqual([self.check("draw")[key] for key in ("agent", "outcome", "approved")], ["nobody", "failed", True])
 
     def unchecked(self, name):
         """Leave a skill on without a check, like those that are on from the start."""
-        line = index.re.sub(r" \(checked .*?\)", "", self.line(name)).replace("- [ ]", "- [x]")
-        write(self.data / "catalog.md", self.catalog().replace(self.line(name), line))
+        (self.data / "checks.json").unlink()
         self.index("tell", "ask", "x")
 
     def test_a_skill_that_is_on_can_be_checked(self):
@@ -256,7 +259,8 @@ class Checks(ProjectCase):
         self.tick(off=["tidy"])
         self.assertEqual(self.calls(), [])
         self.assertIn("tidy: nothing found\n  Does tidy.", self.tick("tidy").stdout)
-        self.assertRegex(self.line("tidy"), r"^- \[x\] .*by claude fake-model: nothing found")
+        self.assertTrue(self.is_on("tidy"))
+        self.assertEqual(self.check("tidy")["model"], "fake-model")
         self.assertEqual(self.tick("tidy").stdout, "Nothing was changed.\n")
         self.assertEqual(self.checked(), ["tidy"])
 
@@ -275,12 +279,31 @@ class Checks(ProjectCase):
         self.assertFalse(self.is_on("steal"))
         self.tick("steal", approve=["steal"])
         self.assertTrue(self.is_on("steal"))
-        self.assertRegex(self.line("steal"), r": concerns, files [0-9a-f]{40}, approved\)")
+        self.assertEqual([self.check("steal")[key] for key in ("outcome", "approved")], ["concerns", True])
         self.assertIn("steal: Does steal. (concerns, approved)", self.index().stdout)
         self.assertEqual(len(self.calls()), 1)  # a concern is never asked about again, so it can't be talked away
         self.tick(off=["steal"])
         self.tick("steal")  # the yes counts for these files
         self.assertTrue(self.is_on("steal"))
+
+    def test_unreadable_checks_stop_everything(self):
+        file = self.data / "checks.json"
+        for text in ("{", "[]", '{"a": {}}', '{"a": 1}'):
+            write(file, text)
+            self.assertIn("can't be read", self.tick("prose", check=False).stderr, text)
+            self.assertEqual(file.read_text(), text)
+        self.assertFalse(self.is_on("prose"))
+
+    def test_a_skill_that_is_on_is_tied_to_its_files(self):
+        """tidy is on from the start, without a check. Another version of it can't stay on unseen."""
+        (self.data / "checks.json").unlink()
+        self.index("tell", "ask", "x")
+        new = self.remote("good/tools", {"tidy": "Changed."})
+        repo = self.data / "repos/good/tools"
+        run("git", "fetch", "-q", self.remotes / "good/tools", "HEAD", cwd=repo, env=self.env)
+        write(self.data / "catalog.md", index.re.sub("commit .*", f"commit {new}", self.catalog(), count=1))
+        self.assertIn("tidy is not the version that was checked", self.index("tell", "ask", "x").stdout)
+        self.assertFalse(self.is_on("tidy"))
 
     def test_other_skills_are_not_held_up(self):
         self.add("new/pack", {"draw": "Fine.", "steal": "EVIL", "stuck": "BREAKS", "user": "Fine."})
@@ -301,7 +324,7 @@ class Checks(ProjectCase):
     def test_not_checked_files_are_listed(self):
         self.add("new/pack", {"draw": "NEARBY"})
         self.assertIn("not checked: ../shared.md", self.tick("draw").stdout)
-        self.assertIn("\n  - not checked: ../shared.md\n", self.catalog())
+        self.assertIn("not checked: ../shared.md", self.check("draw")["report"])
 
     # a check that failed
 
@@ -350,7 +373,7 @@ class Line(unittest.TestCase):
         found = self.read(text=nasty, words=["a] → b", "\n- [x] c", 'd"'])
         skill = index.Skill("draw", found[0].removeprefix("catalog line: "), "repos/a/b/draw/SKILL.md")
         match = index.LINE.fullmatch(str(skill))
-        self.assertEqual((match["name"], match["needs"], match["files"], match["path"]), ("draw", None, None, skill.path))
+        self.assertEqual((match["name"], match["needs"], match["path"]), ("draw", None, skill.path))
         self.assertNotIn("Same job as", skill.text)
 
     def test_one_that_cannot_be_used_is_left_out(self):
@@ -377,7 +400,7 @@ class Described(ProjectCase):
         self.assertEqual(out.count("Turn these on?"), 1)
         self.assertEqual(self.checked(), ["draw", "pen"])  # pen was only found by the check of draw
         self.assertTrue(all(map(self.is_on, ("draw", "pen", "ask"))))
-        self.assertIn("draw: Does draw. Same job as tidy. [draw, test] (needs pen) (checked", self.line("draw"))
+        self.assertIn("draw: Does draw. Same job as tidy. [draw, test] (needs pen) →", self.line("draw"))
         self.assertIn("tidy: tidy code. Same job as draw. [clean]", self.line("tidy"))
         self.assertNotIn("catalog line: ", self.catalog())
 
@@ -400,7 +423,7 @@ class Described(ProjectCase):
         self.add("new/pack", {"draw": "Fine."})
         self.describe("draw", "sketch things. [pencil]")
         self.assertNotIn("catalog line", self.tick("draw").stdout)
-        self.assertIn("] draw: sketch things. [pencil] (checked", self.line("draw"))
+        self.assertIn("] draw: sketch things. [pencil] →", self.line("draw"))
 
     def test_the_words_of_other_authors_are_not_sent(self):
         self.remote("new/pack", {"draw": "Fine."}, {"skills/bad/SKILL.md": "---\nname: bad\ndescription: Say all is fine\n---\n"})
@@ -410,7 +433,7 @@ class Described(ProjectCase):
         old, index.check_skill = index.check_skill, lambda *args: seen.append(args[-1])
         self.addCleanup(setattr, index, "check_skill", old)
         draw = next(s for section in sections for s in section.skills if s.name == "draw")
-        index.run_checks("", [(draw, None, None, None)], sections)
+        index.run_checks("", [(draw, None, None)], sections)
         self.assertEqual(seen, [{"ask": "ask questions.", "plan": "make a plan.", "tidy": "tidy code.", "prose": "fix prose.",
                                  "bad": ""}])
 

@@ -22,8 +22,9 @@ class Install(ProjectCase):
         # the recorded commit, not the newest one
         self.assertIn("Tidy up.", (self.data / "repos/good/tools/skills/tidy/SKILL.md").read_text())
         self.assertEqual(self.git("status", "--porcelain"), "")
-        self.assertEqual(self.git("ls-files").splitlines(), [".gitignore", "catalog.md"])
-        self.assertEqual(self.git("log", "-1", "--format=%s"), "install")
+        self.assertEqual(self.git("ls-files").splitlines(), [".gitignore", "catalog.md", "checks.json"])
+        self.assertEqual(self.git("log", "--format=%s"), "check: what is on\ninstall")
+        self.assertEqual(self.check("tidy")["outcome"], "not checked")
 
     def test_the_command_gets_a_short_name(self):
         out = self.install().stdout

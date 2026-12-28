@@ -31,13 +31,11 @@
 git clone https://github.com/agentique-ch/skill-index.git && ./skill-index/install.sh
 ```
 
-The installer opens a checklist of the [catalog](catalog.default.md):
+The installer opens a checklist - select the skills you want your agents to see.
 
-<p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/agentique-ch/skill-index@cc7d33ff3b99830c532cb39a1b646b631e774020/docs/images/checklist.png" width="640" alt="The checklist. Skills: 9 of 105 on, 1 changed. Under addyosmani/agent-skills, 4 of 26 are on. Each line has a tick box, the skill's name and what it does. api-and-interface-design is ticked.">
-</p>
+If two skills match the same job, your agent asks which one you want to use.
 
-Needs Git and Python 3.9 or newer.
+<p align="center">https://github.com/user-attachments/assets/544ef34d-6bef-405b-bb1f-53505f5f6c4c</p>
 
 ## Usage
 
@@ -45,16 +43,31 @@ The agent matches each task against the skills that are on and names the one it 
 
 Manage skills with the `skill-index` command:
 
-| Command                                                 | Result                                                                             |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `skill-index pick`                                      | opens the checklist to turn skills on and off                                      |
-| `skill-index tell code-simplification keep my comments` | adds a rule for that skill, in `~/.skill-index/notes/code-simplification.md`       |
-| `skill-index edit code-simplification`                  | opens your rules for that skill in your editor                                     |
-| `skill-index edit`                                      | lets you choose the skill from a list first                                        |
-| `skill-index add addyosmani/agent-skills`               | adds a repo, then lets you pick its skills                                         |
-| `skill-index remove addyosmani/agent-skills`            | removes a repo, keeps your rules                                                   |
-| `skill-index upgrade`                                   | shows what is new in skill-index and each repo; you accept or keep the old version |
-| `skill-index backup`                                    | backs up your catalog, checks and rules to a private GitHub repo                   |
+```sh
+# open the checklist to turn skills on and off
+skill-index pick
+
+# add a rule for a skill, in ~/.skill-index/notes/code-simplification.md
+skill-index tell code-simplification keep my comments
+
+# open your rules for a skill in your editor
+skill-index edit code-simplification
+
+# same, but choose the skill from a list first
+skill-index edit
+
+# add a repo, then pick its skills
+skill-index add addyosmani/agent-skills
+
+# remove a repo, keep your rules
+skill-index remove addyosmani/agent-skills
+
+# see what is new in skill-index and each repo, then accept or keep the old version
+skill-index upgrade
+
+# back up your catalog, checks and rules to a private GitHub repo
+skill-index backup
+```
 
 Your agent can run it for you — say "with humanizer, never change quotes". If a command asks something, the agent gives it to you to run.
 

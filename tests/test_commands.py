@@ -71,7 +71,7 @@ class Install(World):
                           (f"Mine.\n\n{old}\n\n## More\n\nMine too.\n", f"Mine.\n\n{index.PARAGRAPH}\n\n## More\n\nMine too.\n"),
                           (f"Mine.\n\n{old}\n\n{index.PARAGRAPH}\n", f"Mine.\n\n{index.PARAGRAPH}\n")):  # added twice before
             write(file, text)
-            self.assertIn(f"{file} (updates the paragraph)", self.cli("install", "--yes").stdout)
+            self.assertIn("~/.claude/CLAUDE.md (updates the paragraph)", self.cli("install", "--yes").stdout)
             self.assertEqual(file.read_text(), new)
 
     def test_choices_that_were_deleted_come_back(self):

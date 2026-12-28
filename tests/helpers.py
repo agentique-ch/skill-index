@@ -70,7 +70,7 @@ class World(unittest.TestCase):
         self.bin, self.gh, self.remotes, self.project = (self.tmp / name for name in ("bin", "gh", "remotes", "project"))
         settings = {f"url.{self.remotes}/.insteadOf": "https://github.com/", "user.name": "Test",
                     "user.email": "test@example.com", "init.defaultBranch": "main", "init.templateDir": ""}
-        env = {"PATH": f"{self.bin}:{GIT}:{os.environ['PATH']}", "GIT_CONFIG_NOSYSTEM": "1", "GH": str(self.gh), "TERM": "xterm",
+        env = {"PATH": f"{self.bin}:{GIT}:{os.environ['PATH']}", "GIT_CONFIG_NOSYSTEM": "1", "GH": str(self.gh), "TERM": "xterm", "NO_COLOR": "1",
                "PYTHONPYCACHEPREFIX": str(self.tmp.with_name("pycache")),  # or Apple's Python starts slowly in each new home
                "REMOTES": str(self.remotes), "GIT_CONFIG_COUNT": str(len(settings))}
         for i, (key, value) in enumerate(settings.items()):

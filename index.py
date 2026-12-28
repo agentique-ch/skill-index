@@ -38,6 +38,22 @@ class Stop(Exception):
     """An expected problem, shown to the user as one message."""
 
 
+def paint(color, text):
+    """Color text for a person's terminal. Never paint before safe(), which removes the codes."""
+    if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
+        return text
+    codes = {"bold": "1", "dim": "2", "red": "31", "green": "32", "yellow": "33", "cyan": "36"}
+    return f"\033[{codes[color]}m{text}\033[0m"
+
+
+def warn(text):
+    print(paint("yellow", f"! {text}"))
+
+
+def tilde(path):
+    return str(path).replace(f"{Path.home()}/", "~/")
+
+
 def script():
     """How to run this command, for the user: by its short name if that leads here."""
     here = Path(__file__).resolve()
@@ -266,7 +282,7 @@ def installed():
         except (OSError, subprocess.TimeoutExpired):
             old = None
         if old and int(old[0]) < 2:
-            print("! OpenCode is older than version 2, so it can't check skills.")
+            warn("OpenCode is older than version 2, so it can't check skills.")
             found.remove("opencode")
     return found
 
@@ -275,11 +291,11 @@ def pick_agent(names):
     """Ask once which agent checks these skills. Nothing if there is none."""
     found = installed()
     if not found:
-        print("! Neither Claude Code nor OpenCode 2 is installed, so nothing can be checked.")
+        warn("Neither Claude Code nor OpenCode 2 is installed, so nothing can be checked.")
         return ""
     count = f"{len(names)} skill{'s' if len(names) > 1 else ''} to check first: {', '.join(names)}"
-    cost = "Each check uses that agent's quota, and sends the skill's text to its model provider."
-    print(f"\n{count}\n{cost}", *(f"  {i}. {AGENTS[agent]}" for i, agent in enumerate(found, 1)), sep="\n")
+    cost = paint("dim", "Uses that agent's quota and sends the skill's text to its model provider.")
+    print(f"\n{paint('bold', count)}\n{cost}", *(f"  {i}. {AGENTS[agent]}" for i, agent in enumerate(found, 1)), sep="\n")
     answer = input(f"Which agent? Type {' or '.join(str(i + 1) for i in range(len(found)))}, or press Enter to stop: ").strip()
     if answer not in map(str, range(1, len(found) + 1)):
         raise Stop("Nothing was checked, and nothing was changed.")
@@ -440,8 +456,7 @@ def run_checks(agent, todo, sections=()):
     # Of a skill that is not described only the name is given: its author's words could speak to the checker.
     known = {s.name: s.short if s.described else "" for section in sections for s in section.skills}
     if agent:
-        print(f"Checking {len(todo)} skill{'s' if len(todo) > 1 else ''} with {AGENTS[agent]}. This can take a few minutes.",
-              flush=True)
+        print(paint("dim", f"Checking with {AGENTS[agent]}, which can take a few minutes…"), flush=True)
     pool = concurrent.futures.ThreadPoolExecutor(3)
     try:
         jobs = [(skill, pool.submit(check_skill, agent, skill, *found, None if skill.described or not sections else
@@ -464,7 +479,9 @@ def told(skill):
     check, lines = skill.check, [re.sub(r"^(summary|concern|why it failed): ", "", line) for line in skill.check.report
                     if not (skill.described and line.startswith(PROPOSALS))]
     what = {CLEAN: "nothing found", CONCERNS: "the check has concerns", FAILED: "the check failed"}[check.outcome]
-    return "\n  ".join([f"{skill.name}: {what}{', and you approved it' if check.approved else ''}", *lines])
+    color, mark = {CLEAN: ("green", "✓"), CONCERNS: ("yellow", "!"), FAILED: ("red", "✗")}[check.outcome]
+    head = paint(color, f"{mark} {skill.name}: {what}{', and you approved it' if check.approved else ''}")
+    return "\n  ".join([head, *lines])
 
 
 # --- ~/.skill-index, a Git repo of its own -----------------------------------
@@ -618,7 +635,7 @@ def turn_off_refused(sections):
         why = ("is not the version that was checked" if not skill.check else
                f"{'has concerns' if skill.check.outcome == CONCERNS else 'could not be checked'}, and you did not approve it")
         skill.on = False
-        print(f"! {skill.name} {why}, so it is off now.")
+        warn(f"{skill.name} {why}, so it is off now.")
     return wrong
 
 
@@ -683,7 +700,7 @@ def place(repo, sha=""):
             shutil.rmtree(new, ignore_errors=True)
             git("init", "-q", str(new))
         if not sha or not git("rev-parse", "-q", "--verify", f"{sha}^{{commit}}", cwd=work, check=False):
-            print(f"Fetching {repo}")
+            print(paint("dim", f"Fetching {repo}"))
             try:
                 sha = fetch(repo, work, sha or "HEAD")
             except Stop as problem:
@@ -714,7 +731,7 @@ def match_repos(sections):
             place(section.repo, section.commit)
         except Stop as problem:
             missing.append(section.repo)
-            print(f"! {problem}")
+            warn(f"{problem}")
             with contextlib.suppress(Stop):
                 delete(path)  # it is not the version in the catalog
     listed = {str(REPOS / s.repo).lower() for s in sections}
@@ -723,7 +740,7 @@ def match_repos(sections):
             try:
                 delete(path)
             except Stop as problem:
-                print(f"! {problem}")
+                warn(f"{problem}")
     return missing
 
 
@@ -843,7 +860,7 @@ def offer(question, changes, yes):
     """Show the changes, and ask before making them."""
     if not changes:
         return False
-    print(f"\n{question}", *(f"  {change}" for change in changes), sep="\n")
+    print(f"\n{paint('bold', question)}", *(paint("dim", f"  {change}") for change in changes), sep="\n")
     if yes:
         return True
     if not sys.stdin.isatty():
@@ -853,7 +870,7 @@ def offer(question, changes, yes):
 
 
 def said_yes(question):
-    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+    return input(f"{paint('cyan', question)} [y/N] ").strip().lower() in ("y", "yes")
 
 
 def make_links(yes):
@@ -862,24 +879,24 @@ def make_links(yes):
     for name, target in {**targets, ".local/bin/skill-index": ROOT / "index.py"}.items():
         link = Path.home() / name
         if link.exists() and not link.is_symlink():
-            print(f"! {link} already exists and is not a link. Move it away and run this again.")
+            warn(f"{link} already exists and is not a link. Move it away and run this again.")
         elif link.resolve() != target:
             todo[link] = target
-    lines = [f"{link} → {target}" + (f" (now points to {os.readlink(link)})" if link.is_symlink() else "")
+    lines = [f"{tilde(link)} → {tilde(target)}" + (f" (now points to {tilde(os.readlink(link))})" if link.is_symlink() else "")
              for link, target in todo.items()]
-    if offer("Link the skill for Claude Code, OpenCode, Pi and Freehand, and the skill-index command?", lines, yes):
+    if offer("Link the skill and command for your agents?", lines, yes):
         for link, target in todo.items():
             try:
                 link.parent.mkdir(parents=True, exist_ok=True)
             except (FileExistsError, NotADirectoryError) as problem:
-                print(f"! {problem.filename} is a broken link or not a folder. Fix or remove it and run this again.")
+                warn(f"{problem.filename} is a broken link or not a folder. Fix or remove it and run this again.")
                 continue
             link.unlink(missing_ok=True)
             link.symlink_to(target)
     SCRIPT = script()
     command = Path.home() / ".local/bin/skill-index"
     if SCRIPT != "skill-index" and command.resolve() == ROOT / "index.py":
-        print(f"\n! {command.parent} is not on your PATH, or another skill-index comes first. To run `skill-index` by its "
+        print(f"\n{paint('yellow', '!')} {command.parent} is not on your PATH, or another skill-index comes first. To run `skill-index` by its "
               "name, add this line to your shell's settings, such as ~/.zshrc:\n  export PATH=\"$HOME/.local/bin:$PATH\"")
 
 
@@ -894,8 +911,8 @@ def add_paragraph(yes):
     for file in files:
         found = [line for line in file.read_text().splitlines() if line.startswith(START)] if file.exists() else []
         if found != [PARAGRAPH]:
-            todo[file] = f"{file}{' (updates the paragraph)' if found else '' if file.exists() else ' (new)'}"
-    if offer(f"Tell your agents when to use it, by adding this paragraph to these files?\n\n{PARAGRAPH}\n", todo.values(), yes):
+            todo[file] = f"{tilde(file)}{' (updates the paragraph)' if found else '' if file.exists() else ' (new)'}"
+    if offer("Tell your agents when to use it, in these files?", todo.values(), yes):
         for file in todo:
             file.parent.mkdir(parents=True, exist_ok=True)
             before, *after = re.split(rf"^{re.escape(START)}.*\n*", file.read_text() if file.exists() else "", flags=re.M)
@@ -915,9 +932,9 @@ def allow_reading(yes):
             return
         allowed.append(rule)
     except (ValueError, AttributeError, TypeError):
-        print(f"\n! {file} could not be read as settings. Add {rule} to permissions.allow yourself.")
+        print(f"\n{paint('yellow', '!')} {file} could not be read as settings. Add {rule} to permissions.allow yourself.")
         return
-    if offer("Let Claude Code read the skills without asking each time?", [f"add {rule} to {file}"], yes):
+    if offer("Let Claude Code read the skills without asking each time?", [f"add {rule} to {tilde(file)}"], yes):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
 
@@ -935,7 +952,7 @@ def cmd_install(args):
     set_up(args.yes)
     origin = pushes_to()
     if not origin:
-        print(f"\nYour choices are only on this computer. To keep a private copy on GitHub, run: {SCRIPT} backup")
+        print(paint("dim", f"\nTo keep a private copy on GitHub, run: {SCRIPT} backup"))
     elif not backup_address() and not is_private():
         print(f"\nYour changes are not pushed to {origin}. If it is private, run: {SCRIPT} backup")
     elif not backup_address() and offer("Push every change to your backup?", [origin], args.yes):
@@ -945,8 +962,8 @@ def cmd_install(args):
             choose()
         except Stop as problem:  # everything else is set up, so finish
             put_back()
-            print(f"! {safe(str(problem), chr(10) + chr(9))}\nTo choose again, run: {SCRIPT} pick")
-    print(f"\nReady. Start a new agent session to use your skills. To change them, run: {SCRIPT} pick")
+            warn(f"{safe(str(problem), chr(10) + chr(9))}\nTo choose again, run: {SCRIPT} pick")
+    print(f"\n{paint('green', '✓ Ready.')} Start a new agent session. To change skills: {SCRIPT} pick")
     if missing:
         raise Stop(f"\nCould not get the right version of {', '.join(missing)}. The reason is above. Run install.sh again "
                    f"later. If a repo is gone for good, run: {SCRIPT} remove OWNER/NAME")
@@ -984,7 +1001,7 @@ def with_needs(sections, picked, quiet=False):
                 todo.append(same_repo[0] if same_repo else pick(sections, name, prefer_on=True))
             except Stop:
                 if not quiet:
-                    print(f"! {skill.name} needs {name}, which is not in the catalog.")
+                    warn(f"{skill.name} needs {name}, which is not in the catalog.")
     return seen
 
 
@@ -993,7 +1010,7 @@ def warn_needed(sections, gone):
     on = [s for section in sections for s in section.skills if s.on]
     for name in {s.name for s in gone} - {s.name for s in on}:
         for skill in (s for s in on if name in s.needs):
-            print(f"! {skill.name} is on and needs {name}.")
+            warn(f"{skill.name} is on and needs {name}.")
 
 
 def repo_name(text):
@@ -1040,7 +1057,7 @@ def read_version(section, sha, path):
         section.skills.append(skill)
     for name, skill in old.items():
         if skill.on and name not in folders:
-            print(f"! {name} was on, but the author removed it.")
+            warn(f"{name} was on, but the author removed it.")
     section.info = [f"commit {sha}"]
     return todo
 
@@ -1157,7 +1174,7 @@ def cmd_upgrade(args):
             for skill in shown.skills:
                 if skill.on and skill.check and skill.check.blocks:
                     skill.on = False
-                    print(f"! {skill.name} is off now, because of what the check found. To turn it on anyway, run: {SCRIPT} pick")
+                    warn(f"{skill.name} is off now, because of what the check found. To turn it on anyway, run: {SCRIPT} pick")
             save(head, [shown if some is section else some for some in sections])
             place(section.repo, sha)
         except Stop as problem:
@@ -1180,10 +1197,11 @@ def show_list():
     _, sections = load()
     for section in sections:
         on = [s for s in section.skills if s.on]
-        print(f"\n{section.repo}: {len(on)} of {len(section.skills)} on")
+        print(f"\n{paint('bold', section.repo)}: {len(on)} of {len(section.skills)} on")
         for skill in section.skills:
             rules = " (has rules)" if notes(skill.name)[0].exists() else ""
-            print(f"  [{'x' if skill.on else ' '}] {skill.name}: {skill.short}{skill.status}{rules}")
+            box = paint("green", "[x]") if skill.on else "[ ]"
+            print(f"  {box} {skill.name}: {skill.short}{skill.status}{rules}")
     to = backup_address()
     print(f"\nBackup: {to or 'not backed up'}"
           + (f". The last changes are not backed up. To see why, run: {SCRIPT} backup" if to and behind() else ""))
@@ -1264,7 +1282,7 @@ def switch(head, sections, picked, gone):
         done = [f"{word}: {', '.join(names)}" for word, names in words.items() if names]
         commit("; ".join(done) or f"check: {', '.join(sk.name for _, sk in wanted)}")
         for line in done:
-            print(line.capitalize())
+            print(paint("green", line.capitalize()))
 
     for skill in gone:
         skill.on = False
@@ -1300,12 +1318,19 @@ def checklist(screen, sections, one=False):
         curses.curs_set(0)
     except curses.error:
         pass  # some terminals can't hide the cursor
+    style = {"green": 0, "yellow": 0, "cyan": 0}
+    if curses.has_colors() and not os.environ.get("NO_COLOR"):
+        curses.use_default_colors()
+        for pair, color in enumerate(style, 1):
+            curses.init_pair(pair, getattr(curses, f"COLOR_{color.upper()}"), -1)
+            style[color] = curses.color_pair(pair)
     skills = [s for section in sections for s in section.skills]
+    wide = max((len(s.name) for s in skills), default=0)
     ticked, find, typing, at, top = {id(s) for s in skills if s.on}, "", False, 0, 0
 
-    def put_line(y, text, style=0):
+    def put_line(y, text, style=0, x=0):
         try:
-            screen.addnstr(y, 0, text, max(0, width - 1), style)
+            screen.addnstr(y, x, text, max(0, width - 1 - x), style)
         except curses.error:
             pass  # the window is too small for this line
 
@@ -1329,13 +1354,19 @@ def checklist(screen, sections, one=False):
         for y, (section, skill) in enumerate(rows[top:top + room], 1):
             if not skill:
                 on = sum(id(s) in ticked for s in section.skills)
-                put_line(y, f"{section.repo} ({on} of {len(section.skills)})", curses.A_BOLD)
+                put_line(y, f"{section.repo} ({on} of {len(section.skills)})", curses.A_BOLD | style["cyan"])
                 continue
-            if one:
-                text = f"  {skill.name}:{' (has rules)' if notes(skill.name)[0].exists() else ''} {skill.short}"
-            else:
-                text = f"  [{'x' if id(skill) in ticked else ' '}] {skill.name}:{skill.status} {skill.short}"
-            put_line(y, safe(text), curses.A_REVERSE if skill is rows[here][1] else 0)
+            current = curses.A_REVERSE if skill is rows[here][1] else 0
+            box = "" if one else f"[{'x' if id(skill) in ticked else ' '}] "
+            lead = safe(f"  {box}{skill.name.ljust(wide)}  ")
+            put_line(y, lead, current | (style["green"] if not one and id(skill) in ticked else 0))
+            warning = (" (has rules)" if notes(skill.name)[0].exists() else "") if one else skill.status
+            warning = "" if warning == " (not checked)" else warning.strip()
+            if warning:
+                put_line(y, safe(f"{warning} "), style["yellow"], len(lead))
+            x = len(lead) + (len(warning) + 1 if warning else 0)
+            # the first sentence is enough to choose by
+            put_line(y, safe(skill.short.split(". ")[0].rstrip(".")), curses.A_DIM, x)
         if not rows:
             put_line(1, "  No skill matches.")
         put_line(height - 2, f"Search: {find}{'_' if typing else ''}" if typing or find else "")
@@ -1532,7 +1563,7 @@ def main(argv=None):
             try:
                 push()
             except Stop as error:
-                print(f"! Saved here, but not backed up: {error}")
+                warn(f"Saved here, but not backed up: {error}")
         if problem:
             raise problem
     except Stop as problem:

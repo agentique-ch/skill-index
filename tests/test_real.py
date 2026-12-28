@@ -21,7 +21,7 @@ class Terminal(World):
         self.assertIn('export PATH="$HOME/.local/bin:$PATH"', out)
         self.assertIn(f"run: python3 '{self.project}/index.py'", out)
         os.environ["PATH"] = f"{self.home}/.local/bin:{os.environ['PATH']}"
-        self.assertTrue(run(self.project / "install.sh", "--yes").stdout.endswith("To change them, run: skill-index pick\n"))
+        self.assertTrue(run(self.project / "install.sh", "--yes").stdout.endswith("To change skills: skill-index pick\n"))
         self.assertIn("good/tools: 1 of 3 on", run("skill-index").stdout)
         self.remote("you/my-skills", {"release-notes": "Write them."})
         run("skill-index", "add", "you/my-skills")
@@ -68,7 +68,7 @@ class Terminal(World):
         before = self.catalog()
         write(self.bin / "code", '#!/bin/sh\n[ "$1" = --wait ] && echo "- by hand" >> "$2"\necho ready\nsleep 20\n').chmod(0o755)
         _, out = self.terminal("edit", keys=[(Q, "q")])
-        self.assertIn("tidy: (has rules) tidy code.", out)
+        self.assertIn("tidy   (has rules) ", out)
         self.assertNotIn("[x]", out)
         self.assertIn("Nothing was changed", out)
         # a description is not searched, Enter does nothing while no skill matches, a space ticks nothing, and Ctrl-C keeps

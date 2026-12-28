@@ -8,7 +8,7 @@ from helpers import PUBLIC, World, run, skill, write
 
 import index
 
-COPY = "me/my-skills-data"
+COPY = "me/skill-index-data"
 ADDRESS = f"https://github.com/{COPY}"
 
 
@@ -187,10 +187,10 @@ class Backup(World):
         self.assertEqual(self.git("remote"), "")
         self.assertNotIn("repo create", (self.gh / "log").read_text())
         self.person("backup", check=True)
-        self.assertIn("repo create my-skills-data --private", (self.gh / "log").read_text())
+        self.assertIn("repo create skill-index-data --private", (self.gh / "log").read_text())
         self.assertEqual(self.git("config", "remote.origin.url"), ADDRESS)
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD"))
-        self.assertRegex(self.cli().stdout, r"Backup: .*me/my-skills-data\n")
+        self.assertRegex(self.cli().stdout, r"Backup: .*me/skill-index-data\n")
         files = run("git", "ls-tree", "-r", "--name-only", "main", cwd=self.remotes / COPY).stdout.split()
         self.assertEqual(files, [".gitignore", "catalog.md", "checks.json", "notes/ask.md"])
 

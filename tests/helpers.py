@@ -252,10 +252,10 @@ commit {words}
         write(self.gh / "signed-in", "")
         return self.cli("backup", "--yes", check=True)
 
-    def pushed(self, repo="me/my-skills-data"):
+    def pushed(self, repo="me/skill-index-data"):
         return run("git", "rev-parse", "main", cwd=self.remotes / repo).stdout.strip()
 
-    def new_computer(self, repo="me/my-skills-data"):
+    def new_computer(self, repo="me/skill-index-data"):
         """An empty home folder, where a backup is restored. Returns what that said. The old one is kept for swap()."""
         self.home.rename(self.tmp / "other")
         self.home.mkdir()

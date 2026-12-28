@@ -76,10 +76,10 @@ Adding a repo means you trust its author, so `add` doesn't ask. Its skills stay 
 
 ## Backup
 
-Stores your catalog, checks and rules in a private GitHub repo, `my-skills-data`.
+Stores your catalog, checks and rules in a private GitHub repo, `skill-index-data`.
 
 1. **Back up.** Run `skill-index backup` once. Every later change is pushed automatically.
-2. **Restore.** On a new computer, clone this repo and install it with the address of yours: `./skill-index/install.sh https://github.com/YOU/my-skills-data`
+2. **Restore.** On a new computer, clone this repo and install it with the address of yours: `./skill-index/install.sh https://github.com/YOU/skill-index-data`
 
 Needs GitHub's `gh` tool, signed in. Without a backup, they exist only on your computer.
 

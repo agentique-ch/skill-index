@@ -12,4 +12,4 @@
 - **Check**: a fresh agent without tools reads every file in a skill before it is turned on. The result is in `~/.skill-index/checks.json` and counts until those files change.
 - **Concern**: something the check found that could do harm. The skill stays off until a person approves it. A check that failed counts the same.
 - **Not checked**: a skill that is on without a check, such as those that are on from the start. To check one, turn it off, then on again.
-- **Backup**: a private GitHub repo, `my-skills-data`, with your catalog, checks and notes.
+- **Backup**: a private GitHub repo, `skill-index-data`, with your catalog, checks and notes.
